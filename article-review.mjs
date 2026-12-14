@@ -196,6 +196,47 @@ function assertsCountVerdict(text) {
     /\b(?:record|register|source|evidence|tally|ledger|data) (?:explicitly |directly |clearly )?(?:contradicts|confirms|disproves|refutes)(?: (?:this|that|the) (?:number|count|figure|total|claim))?(?=[.!?,]|$)/iu.test(text);
 }
 
+function mentionsName(words, name) {
+  const at = words.indexOf(name);
+  return at >= 0 && !/[\p{L}\p{N}-]$/u.test(words.slice(0,at)) &&
+    !/^[\p{L}\p{N}-]/u.test(words.slice(at+name.length));
+}
+
+// A quote has a speaker and may also have a reporting credit. Use only
+// names already printed in the draft, corroborated by one named record.
+function reportingCredit(draft,records) {
+  if (records.length !== 1) return;
+  const credits = [...draft.matchAll(/\btold (?:the )?(\p{Lu}[\p{L}-]*(?: \p{Lu}[\p{L}-]*){0,4})[’']s (\p{Lu}[\p{L}’'-]*(?: \p{Lu}[\p{L}’'-]*){1,3})(?=[.,!?]|$)/gmu)];
+  if (credits.length !== 1) return;
+  const [words,short,reporter] = credits[0];
+  const heading = records[0].text.split(/[.\r\n]/u,1)[0].trim();
+  const byline = reporter + ", ";
+  if (!heading.startsWith(byline)) return;
+  const outlet = heading.slice(byline.length);
+  if (outlet.length > 100 || reporter.length > 100 || !(outlet === short || outlet.endsWith(" " + short))) return;
+  if (outlet !== short && !mentionsName(draft,outlet + " reported")) return;
+  return {reporter,outlet,short,start:credits[0].index,end:credits[0].index+words.length,
+    advice:"Keep the reporting credit to " + reporter + " (" + outlet + ")."};
+}
+
+function removesCredit(draft,edit,credit) {
+  if (!credit || edit.kind !== "replace" || edit.start >= credit.end || credit.start >= edit.end) return false;
+  // Test the edited attribution itself. A mention elsewhere cannot stand in for it.
+  const words = draft.slice(Math.min(credit.start,edit.start),edit.start) + edit.replacement +
+    draft.slice(edit.end,Math.max(credit.end,edit.end));
+  return !mentionsName(words,credit.reporter) || !mentionsName(words,credit.short);
+}
+
+function keepReportingCredit(answer,credit) {
+  if (!credit || !["editorial","source"].includes(answer.kind) ||
+      !/\b(?:whose reporting|who(?:m)? (?:should (?:I|we) credit|reported)|reporting credit)\b/iu.test(answer.question)) return;
+  const {reporter,outlet,advice}=credit;
+  const namesOutlet = mentionsName(answer.text,outlet);
+  if (mentionsName(answer.text,reporter) && namesOutlet) return;
+  const expanded = answer.text + " " + (namesOutlet ? "Credit " + reporter + " by name, too." : advice);
+  if (expanded.length <= 1200) answer.text = expanded;
+}
+
 function answerForWriter(question, raw, draftLines, records, facts) {
   const passage = locate(draftLines,raw?.passage);
   if (!passage || !["editorial","source","needs-reporting"].includes(raw.kind) ||
@@ -379,12 +420,19 @@ export async function readArticle(input, analyze) {
   if (factual.factCheckIncomplete) takeaway = "Your five writing ratings are ready. The fact check is incomplete.";
   else if (lead.relatedFact) takeaway = "Fact check has a note on this passage. “" + lead.quote + "”";
   const gameFacts = facts.filter(f => f.game);
+  const credit = checkReporting && reportingCredit(article.draft,records);
   const plan = editorialPlan(reply.plan, lines).filter(edit => {
     if (gameFacts.some(f => f.start < edit.end && f.end > edit.start)) return false;
     const limit = facts.find(f => f.countLimit && edit.start === f.start && edit.end === f.end);
     // Keep a useful edit, but never repeat a verdict the evidence cannot give.
     if (limit && (assertsCountVerdict(edit.direction) || assertsCountVerdict(edit.replacement))) return false;
     if (limit && assertsCountVerdict(edit.reason)) edit.reason = limit.reason;
+    if (removesCredit(article.draft,edit,credit)) {
+      edit.kind = "report";
+      edit.direction = "Check the speaker against your notes. " + credit.advice;
+      edit.reason = "The suggested wording would remove part of the reporting credit.";
+      delete edit.replacement;
+    }
     return true;
   });
   // A plan can name the actual reporting needed for the same words a craft
@@ -419,8 +467,10 @@ export async function readArticle(input, analyze) {
     const scope = line && passageScope(line.text, article.coverage,item.quote);
     if (scope && item.reason !== ballotLimits) item.componentScope = scope;
   }
+  const writerAnswer = article.question && answerForWriter(article.question,reply.writerAnswer,lines,records,facts);
+  if (writerAnswer) keepReportingCredit(writerAnswer,credit);
   return {...factual, inputHash:await inputDigest(article), profile, facts, paragraphCount:lines.length,
-    ...(article.question ? {writerAnswer:answerForWriter(article.question,reply.writerAnswer,lines,records,facts)} : {}),
+    ...(writerAnswer ? {writerAnswer} : {}),
     ...(article.coverage ? {coverage:article.coverage} : {}), ...(article.excerpt ? {excerpt:true} : {}),
     structure:anchoredStructure(reply.structure, lines),
     average:storyAverage(profile), plan:plan.slice(0,3),

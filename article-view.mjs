@@ -600,9 +600,14 @@ function editingWorkflow(reading, textarea, onEdit, options, onUpdate) {
       optionalNote("keep:" + draft.key(item), label + " · " + item.quote, label + "\n" + item.quote);
     }
     for (const [key, item] of tasks) {
-      const text = item.direction || item.nextStep || item.revision || item.reason;
-      entries.append(el("li", "To do · " + text));
-      optionalNote("task:" + key, "To do · " + text, "To do\n" + item.quote + "\n" + text);
+      const reporting = anchors.has(item);
+      const label = reporting ? currentFinding(item).title : "To do";
+      const text = reporting ? sourceReason(item) : item.direction || item.nextStep || item.revision || item.reason;
+      const value = label + "\n" + item.quote + "\n" + text;
+      // Copying is opt-in for these exact words, including the source decision.
+      if (reportChoices.get("task:" + key) !== value) reportChoices.delete("task:" + key);
+      entries.append(el("li", label + " · " + text));
+      optionalNote("task:" + key, label + " · " + text, value);
     }
     for (const note of reading.facts.filter(note => Number.isFinite(reportingPriority(note)))) {
       const key = draft.key(anchors.get(note));
@@ -713,8 +718,9 @@ function editingWorkflow(reading, textarea, onEdit, options, onUpdate) {
     composer.hidden = true;
     const moving = item.kind === "move";
     const directEdit = moving || !!item.replacement;
+    const help = el("small", "Use saves this advice to your editing list.", "decision-help");
     use.title = directEdit ? (moving ? "Use this paragraph order" : "Use the suggested wording") :
-      reporting ? "Add this question to your reporting checklist" : "Use this advice in your editing checklist";
+      "Use this advice in your editing checklist";
     keep.title = "Keep your original passage";
     adapt.setAttribute("aria-expanded", "false");
     const label = el("label", moving ? "Move before" : "Your version");
@@ -753,7 +759,14 @@ function editingWorkflow(reading, textarea, onEdit, options, onUpdate) {
     save.addEventListener("click", () => applyHere(moving ? undefined : field.value, moving ? Number(field.value) : undefined));
     use.addEventListener("click", () => {
       if (directEdit) { applyHere(item.replacement, item.beforeParagraph); return; }
-      if (tasks.has(taskKey)) tasks.delete(taskKey); else tasks.set(taskKey,item);
+      if (tasks.has(taskKey)) {
+        tasks.delete(taskKey);
+        reportChoices.delete("task:" + taskKey);
+      } else {
+        // A passage anchor keeps its original position. A source decision is
+        // live and can change when the reporter reconsiders the match.
+        tasks.set(taskKey, reporting ? passage : item);
+      }
       refresh();
     });
     keep.addEventListener("click", () => {
@@ -772,19 +785,23 @@ function editingWorkflow(reading, textarea, onEdit, options, onUpdate) {
       undo.hidden = !active || receipt?.previousElementSibling === host;
       keep.setAttribute("aria-pressed", String(draft.isKept(item)));
       if (!directEdit) use.setAttribute("aria-pressed", String(tasks.has(taskKey)));
+      if (!directEdit && reporting) {
+        const saved = tasks.has(taskKey);
+        use.title = saved ? "Remove this note from your editing decisions" : "Save this note with your editing decisions";
+        help.textContent = saved ? "Select Use again to remove this note." :
+          "Use saves this note with your editing decisions.";
+      }
       const keptLabel = moving ? "Paragraph kept in place." : reporting && Number.isFinite(reportingPriority(passage)) ?
         "Wording kept. The claim still needs checking." : "Wording kept.";
       status.textContent = active ? "Edit in your draft." : overlapping ? "This passage changed. Reread it with the revised draft." :
-        draft.isKept(item) ? keptLabel : tasks.has(taskKey) ? "Added to your checklist." : "";
+        draft.isKept(item) ? keptLabel : tasks.has(taskKey) ? (reporting ? "Note saved." : "Added to your checklist.") : "";
     }
     controlsToRefresh.set(host, update);
     update();
     composer.append(label, save, cancel);
     bar.append(use, adapt, keep, undo);
     host.append(bar, composer, status);
-    if (!directEdit) {
-      host.append(el("small", reporting ? "Use adds this question to your reporting list." : "Use saves this advice to your editing list.", "decision-help"));
-    }
+    if (!directEdit) host.append(" ", help);
     return host;
   }
   const find = item => {

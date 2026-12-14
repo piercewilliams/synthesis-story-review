@@ -924,6 +924,25 @@ test("an editor can compare the stadium and confirm the network for a different 
   await card.getByRole("button",{name:"This source applies"}).click();
   assert.match(await second.getByRole("button",{name:/TV network · Channel Two/}).innerText(),/supported/i);
   assert.match(await summary.innerText(),/1 contradiction/);
+  // Saving a checked fact must use the editor's latest decision. A later
+  // change of mind must not silently substitute text in the selected handoff.
+  const use = card.getByRole("button",{name:"Use",exact:true});
+  await use.click();
+  const ledger = page.getByRole("region",{name:"Your editing decisions"});
+  const entry = ledger.locator("li");
+  assert.match(await entry.innerText(),/record supports this passage/i);
+  assert.doesNotMatch(await card.locator(".decision-help").innerText(),/question/i);
+  await ledger.locator("summary").filter({hasText:"Choose notes for an editor"}).click();
+  await ledger.getByRole("checkbox",{name:/record supports this passage/i}).check();
+  const preview = ledger.getByLabel("Selected notes to copy");
+  assert.match(await preview.inputValue(),/Channel Two/);
+  await card.getByRole("button",{name:"Reconsider source match"}).click();
+  await card.getByRole("button",{name:"Different or unclear"}).click();
+  assert.equal(await preview.inputValue(),"");
+  assert.match(await entry.innerText(),/uncertain/i);
+  await use.click();
+  assert.equal(await entry.count(),0);
+  assert.equal(await page.getByRole("textbox",{name:"Your draft"}).inputValue(),draft);
 });
 
 test("the direct quality question defines the rubric and leads to the illustrated radar chart", async t => {

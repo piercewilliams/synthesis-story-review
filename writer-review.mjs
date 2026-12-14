@@ -452,6 +452,30 @@ function unknownCount(claim, evidence) {
   }
 }
 
+// A minimum period of continuity does not establish the last day of service.
+// Pair complete sentences about the same subject and adjacent weekdays only.
+const weekdays = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
+function hasFullSentence(context, text) {
+  for (const {segment} of sentences(context)) {
+    if (segment.trim().replace(/\.$/u,"") === text) return true;
+  }
+  return false;
+}
+function changeWindow(claim, draftLine, evidence) {
+  const through = /^The ([\p{L}-]+(?: [\p{L}-]+){0,4}) will (?:remain unchanged|stay the same) through (\w+)\.?$/u.exec(claim);
+  if (!through) return;
+  const day = weekdays.indexOf(through[2]);
+  if (day < 0) return;
+  const earliest = weekdays[(day+1)%7];
+  const citation = evidence.quote.replace(/\.$/u,"");
+  const subject = through[1];
+  if (!["No "+subject+" change will take effect before "+earliest,
+    "No "+subject+" changes will take effect before "+earliest,
+    "The "+subject+" will not change before "+earliest].includes(citation)) return;
+  if (!hasFullSentence(draftLine,claim.replace(/\.$/u,"")) || !hasFullSentence(evidence.context,citation)) return;
+  return {subject,through:through[2],earliest};
+}
+
 const allocationWords = /\b(?:money|budget(?:ed)?|fund(?:s|ed|ing)?|grant|appropriat(?:ed|ion)|allocat(?:ed|ion)|earmark(?:ed)?)\b/iu;
 const allocationUse = /^(?:(?:this|that)\s+(?:(?:money|funding|allocation|grant)\s+)?(?:covers|pays for|funds)|(?:these|those)\s+funds\s+(?:cover|pay for|fund))\s+/iu;
 
@@ -614,6 +638,7 @@ export function setSourceMatch(note, match) {
   } else {
     note.kind = "source-match";
     note.reason = note.game && note.evidence ? note.proposal?.reason ?? (note.game.name + " · " + note.game.field + ". Compare the two quoted values for this game.") :
+      note.changeWindow ? "Does this line refer to the same " + note.changeWindow.subject + "? " + note.proposal.reason :
       independent ? (note.reportingQuestion ?? "Compare this part of your draft with the highlighted words. What does the record establish?") : "Compare your draft with the highlighted record. For quoted words, check who said them. For a factual claim, check the subject, place, date and unit.";
   }
   note.title = recordTitles[note.kind];
@@ -758,6 +783,12 @@ export async function recordFindings(draft, record, reply, draftLines = paragrap
       } else {
         note.evidence = evidence;
         note.proposal = { kind: raw.kind, reason: note.reason };
+        const window = raw.kind === "supported" && changeWindow(passage.quote,draftLines[raw.paragraph-1].text,evidence);
+        if (window) {
+          note.changeWindow = window;
+          note.proposal.reason = "The wording “through " + window.through + "” fits. " + window.earliest
+            + " is the earliest the " + window.subject + " could change, if it changes at all.";
+        }
         setSourceMatch(note, "pending");
       }
     }
