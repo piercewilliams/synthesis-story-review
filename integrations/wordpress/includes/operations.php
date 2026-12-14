@@ -2,6 +2,8 @@
 namespace Synthesis\StoryReview;
 defined( 'ABSPATH' ) || exit;
 
+const RECEIPT_KEY_OPTION = 'synthesis_story_review_receipt_key';
+
 function ledger_table() {
     global $wpdb;
     return $wpdb->prefix . 'story_review_ops';
@@ -24,7 +26,13 @@ function install_ledger() {
         $wpdb->insert( $table, array( 'receipt'=>'lock', 'fingerprint'=>'', 'state'=>'lock', 'started'=>0 ) );
     }
     if ( $wpdb->get_var( $wpdb->prepare( "SELECT receipt FROM %i WHERE receipt='lock'", $table ) ) ) {
-        update_option( 'synthesis_story_review_ledger_version', '1', false );
+        // Each site owns a separate key, outside of the editable plugin settings.
+        // Re-activation must keep the key used by outstanding attempts.
+        if ( '2' !== get_option( 'synthesis_story_review_ledger_version' ) && false === get_option( RECEIPT_KEY_OPTION ) ) {
+            add_option( RECEIPT_KEY_OPTION, bin2hex( random_bytes( 32 ) ), '', false );
+        }
+        if ( null === receipt_key() ) { return; }
+        update_option( 'synthesis_story_review_ledger_version', '2', false );
     }
 }
 
@@ -34,11 +42,26 @@ function expire_receipts() {
     $wpdb->query( $wpdb->prepare( "DELETE FROM %i WHERE started < %d AND receipt <> 'lock'", $table, time() - DAY_IN_SECONDS ) );
 }
 
+function receipt_key() {
+    $key = get_option( RECEIPT_KEY_OPTION );
+    return is_string( $key ) && preg_match( '/^[a-f0-9]{64}$/D', $key ) ? hex2bin( $key ) : null;
+}
+
+function operation_digest( $purpose, $data ) {
+    // Upgrades and newly provisioned sites may not have run the activation hook.
+    if ( get_option( 'synthesis_story_review_ledger_version' ) !== '2' ) { enable(); }
+    $key = receipt_key();
+    if ( null === $key || ! is_string( $data ) || '2' !== get_option( 'synthesis_story_review_ledger_version' ) ) {
+        throw new \RuntimeException( 'The review receipt is unavailable.' );
+    }
+    return hash_hmac( 'sha256', $purpose . "\0" . $data, $key );
+}
+
 function receipt_id( $post_id, $operation ) {
     if ( ! is_string( $operation ) || ! wp_is_uuid( $operation, 4 ) ) {
         throw new \InvalidArgumentException( 'A review needs a new operation ID.' );
     }
-    return hash_hmac( 'sha256', get_current_blog_id() . '|' . get_current_user_id() . '|' . $post_id . '|' . $operation, wp_salt( 'auth' ) );
+    return operation_digest( 'receipt', get_current_blog_id() . '|' . get_current_user_id() . '|' . $post_id . '|' . strtolower( $operation ) );
 }
 
 function receipt_status( $receipt ) {
@@ -61,7 +84,6 @@ function settle( $receipt, $state ) {
 function reserve( $receipt, $fingerprint, $settings ) {
     global $wpdb;
     $table = ledger_table();
-    if ( get_option( 'synthesis_story_review_ledger_version' ) !== '1' ) { enable(); }
     $unavailable = problem( 'storage', 'The site could not reserve a review. Your story is still open.', 503 );
     if ( false === $wpdb->query( 'START TRANSACTION' ) ) { return $unavailable; }
     try {
