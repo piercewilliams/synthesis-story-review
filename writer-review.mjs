@@ -83,7 +83,8 @@ const scheduleTime = new RegExp("\\b(?:(?:opens?|closes?|leaves?|departs?|arrive
   + "|\\b" + scheduleActivity + "\\s+(?:from|between)\\s+" + bareHour + "\\s+(?:to|until|and)\\s+" + bareHour + endOfHour
   + "|\\bfrom\\s+" + bareHour + "\\s+until\\s+" + bareHour + endOfHour, "iu");
 const scheduleTerms = /\b(?:hours of operation|business hours|open(?:s|ing)?|clos(?:e[sd]?|ing|ure)|all day|all night|around the clock|cancelled|canceled|suspended)\b|24\/7/iu;
-const amountWord = "a|an|half|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred";
+const integerWord = "one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred";
+const amountWord = "a|an|half|" + integerWord;
 const durationAmount = new RegExp("\\b(?:\\d+(?:[.,]\\d+)?|(?:" + amountWord + ")(?:[ -](?:" + amountWord + "))*)[ -]+(?:(?:extra|additional|more|fewer|working|business)[ -]+)?(?:seconds?|minutes?|hours?|days?|weeks?)\\b", "giu");
 // An opening hour may be recorded as the time a person unlocks a building.
 // Keep the action, place and hour together. A price can also be locked at six.
@@ -431,6 +432,26 @@ const recordTitles = {
   advice: "Does the advice follow from the record?",
 };
 
+// An explicit gap in a tally is neither a confirmation nor a contrary count.
+// Check the whole source sentence, not an excerpt clipped before a qualifier.
+const leadingCount = new RegExp("^(?:\\d+(?:,\\d{3})*|(?:" + integerWord + ")(?:[- ](?:" + integerWord + ")){0,3})\\s+", "iu");
+const missingTally = /^the (?:number|count) of ([\p{L}-]+(?: [\p{L}-]+){0,3}) (?:is|was|remains) (?:unknown|not recorded|not known|unavailable)\.?$/iu;
+function unknownCount(claim, evidence) {
+  const count = leadingCount.exec(claim);
+  if (!count || !evidence || /[?]|\b(?:would|could|might|if)\b/iu.test(claim)) return;
+  // An upper or lower bound may independently rule out the draft figure.
+  if (/\b(?:at (?:most|least)|(?:fewer|less|more) than|up to|maximum|minimum|only)\b/iu.test(evidence.context)) return;
+  const subject = claim.slice(count[0].length);
+  for (const {segment} of sentences(evidence.context)) {
+    const sentence = segment.trim();
+    const limit = missingTally.exec(sentence);
+    if (!limit || !evidence.quote.includes(sentence.replace(/\.$/u,""))) continue;
+    const unit = subject.slice(0,limit[1].length);
+    if (unit.toLowerCase() !== limit[1].toLowerCase() || !/^(?:\s|[,.!]|$)/u.test(subject.slice(unit.length))) continue;
+    return unit;
+  }
+}
+
 const allocationWords = /\b(?:money|budget(?:ed)?|fund(?:s|ed|ing)?|grant|appropriat(?:ed|ion)|allocat(?:ed|ion)|earmark(?:ed)?)\b/iu;
 const allocationUse = /^(?:(?:this|that)\s+(?:(?:money|funding|allocation|grant)\s+)?(?:covers|pays for|funds)|(?:these|those)\s+funds\s+(?:cover|pay for|fund))\s+/iu;
 
@@ -705,7 +726,13 @@ export async function recordFindings(draft, record, reply, draftLines = paragrap
         }
       }
       const inferredTiming = timingAdvice(passage.quote);
-      if (raw.kind !== "advice" && promisesOnlyConsideration(passage.quote, evidence)) {
+      const unit = (raw.kind === "supported" || raw.kind === "contradicted") && unknownCount(passage.quote,evidence);
+      if (unit) {
+        note.kind = "unconfirmed";
+        note.countLimit = true;
+        note.reason = "The record leaves the number of " + unit + " open. Can you verify that figure with a separate tally?";
+        note.evidence = evidence;
+      } else if (raw.kind !== "advice" && promisesOnlyConsideration(passage.quote, evidence)) {
         note.kind = "unconfirmed";
         note.reason = "The cited passage promises consideration. What establishes that a decision will be made by then?";
         note.evidence = evidence;

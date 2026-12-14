@@ -189,22 +189,39 @@ export function articleRequest(input) {
   }), userContent:[draft, ...records.flatMap(record => [record.name,record.text]), ...(assignment ? [assignment] : []), ...(question ? [question] : [])].join("\n"), maxTokens:8192};
 }
 
-function answerForWriter(question, raw, draftLines, records) {
+// A model can acknowledge a missing tally in the citation while calling the
+// figure wrong in a different panel. Intervene only on the same draft words.
+function assertsCountVerdict(text) {
+  return /\b(?:number|count|figure|total) (?:is|was) (?:inaccurate|incorrect|false|wrong|correct|accurate)(?! (?:if|only|when|for|according|because))\b/iu.test(text) ||
+    /\b(?:record|register|source|evidence|tally|ledger|data) (?:explicitly |directly |clearly )?(?:contradicts|confirms|disproves|refutes)(?: (?:this|that|the) (?:number|count|figure|total|claim))?(?=[.!?,]|$)/iu.test(text);
+}
+
+function answerForWriter(question, raw, draftLines, records, facts) {
   const passage = locate(draftLines,raw?.passage);
   if (!passage || !["editorial","source","needs-reporting"].includes(raw.kind) ||
       !countWords(raw.text) || raw.text.length > 1200) {
     return {question,kind:"unavailable",text:"The reviewer couldn’t tie an answer to a passage in this draft."};
   }
   const draftPassage = {...passage,paragraph:raw.passage.paragraph};
+  const limit = facts.find(note => note.countLimit && note.start === passage.start && note.end === passage.end);
   const result = {question,kind:raw.kind,text:raw.text.trim(),passage:draftPassage};
-  if (raw.evidence == null && raw.kind !== "source") return result;
-  const record = citationRecord(records,raw.evidence);
-  const match = record && locate(paragraphs(record.text),raw.evidence);
+  const correctCount = limit && assertsCountVerdict(raw.text) && (raw.evidence == null
+    ? raw.kind === "editorial"
+    : citationRecord(records,raw.evidence)?.name === limit.evidence.name &&
+      raw.evidence.paragraph === limit.evidence.paragraph && raw.evidence.quote === limit.evidence.quote);
+  const citation = correctCount ? limit.evidence : raw.evidence;
+  if (citation == null && raw.kind !== "source") return result;
+  const record = citationRecord(records,citation);
+  const match = record && locate(paragraphs(record.text),citation);
   if (!match) {
     return {question,kind:"unavailable",passage:draftPassage,
       text:"The reviewer couldn’t match its answer to the supplied reporting. This question is still open."};
   }
-  return {...result,evidence:{name:record.name,paragraph:raw.evidence.paragraph,...match}};
+  if (correctCount) {
+    result.kind = "needs-reporting";
+    result.text = "Describe what the record counts. " + limit.reason;
+  }
+  return {...result,evidence:{name:record.name,paragraph:citation.paragraph,...match}};
 }
 
 function readRating(value) {
@@ -330,6 +347,10 @@ export async function readArticle(input, analyze) {
   for (const row of profile) {
     const fact = overlappingFact(row);
     if (fact && fact.kind !== "viewpoint") row.relatedFact = fact;
+    if (fact?.countLimit && row.start === fact.start && row.end === fact.end) {
+      if (assertsCountVerdict(row.reason)) row.reason = fact.reason;
+      if (assertsCountVerdict(row.nextStep)) row.nextStep = "Check the tally before stating this figure.";
+    }
   }
   const notes = craft.findings.filter(note => !note.kind && (note.category === "reader-context" || !overlappingFact(note)))
     .map(note => ({...note, original:note.quote, kind:"editorial", title:note.category === "reader-context" ? "Context the reader needs" : "Editorial note", decision:"open"}));
@@ -358,8 +379,14 @@ export async function readArticle(input, analyze) {
   if (factual.factCheckIncomplete) takeaway = "Your five writing ratings are ready. The fact check is incomplete.";
   else if (lead.relatedFact) takeaway = "Fact check has a note on this passage. “" + lead.quote + "”";
   const gameFacts = facts.filter(f => f.game);
-  const plan = editorialPlan(reply.plan, lines).filter(edit =>
-    !gameFacts.some(f => f.start < edit.end && f.end > edit.start));
+  const plan = editorialPlan(reply.plan, lines).filter(edit => {
+    if (gameFacts.some(f => f.start < edit.end && f.end > edit.start)) return false;
+    const limit = facts.find(f => f.countLimit && edit.start === f.start && edit.end === f.end);
+    // Keep a useful edit, but never repeat a verdict the evidence cannot give.
+    if (limit && (assertsCountVerdict(edit.direction) || assertsCountVerdict(edit.replacement))) return false;
+    if (limit && assertsCountVerdict(edit.reason)) edit.reason = limit.reason;
+    return true;
+  });
   // A plan can name the actual reporting needed for the same words a craft
   // note flagged. Show that question when the reporter opens the passage.
   for (const edit of plan.filter(item => item.kind === "report")) {
@@ -393,7 +420,7 @@ export async function readArticle(input, analyze) {
     if (scope && item.reason !== ballotLimits) item.componentScope = scope;
   }
   return {...factual, inputHash:await inputDigest(article), profile, facts, paragraphCount:lines.length,
-    ...(article.question ? {writerAnswer:answerForWriter(article.question,reply.writerAnswer,lines,records)} : {}),
+    ...(article.question ? {writerAnswer:answerForWriter(article.question,reply.writerAnswer,lines,records,facts)} : {}),
     ...(article.coverage ? {coverage:article.coverage} : {}), ...(article.excerpt ? {excerpt:true} : {}),
     structure:anchoredStructure(reply.structure, lines),
     average:storyAverage(profile), plan:plan.slice(0,3),
