@@ -31,6 +31,11 @@ On a disposable WordPress site running this exact ZIP, run the PHP parity check 
 
 ~~~sh
 wp eval-file /path/to/integrations/wordpress/tests/check-requests.php /tmp/story-review-requests.json
+wp eval-file /path/to/integrations/wordpress/tests/check-site.php wp-content/plugins/synthesis-story-review/assets/practice.json
 ~~~
+
+Use a clean test site with debugging enabled. The second check creates a temporary draft and intercepts requests to a fictional publisher. It tests permissions, the review limit and retries across a simulated change to the site's login secrets. A retry must reuse the original receipt. A changed draft must stop before another submission. The check needs no provider key.
+
+Each site keeps its own random receipt key in a plugin option. Uninstallation removes that key. If upgrading from the 0.1.0 pilot, finish any pending reviews first. The new key cannot reproduce IDs from the pilot. Previously counted requests still count toward the daily limit.
 
 The [directory preview](directory-assets/blueprints/blueprint.json) opens the saved story. It expects an accepted directory slug. The directory assets are maintained outside the install ZIP.

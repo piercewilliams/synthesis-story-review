@@ -3,7 +3,7 @@ Tags: block editor, editing, journalism, fact checking
 Requires at least: 7.0
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 0.1.0
+Stable tag: 0.1.1
 License: MIT
 License URI: https://opensource.org/license/mit
 
@@ -28,7 +28,9 @@ WordPress core supplies the AI Client. A compatible provider connector and its c
 
 The bundled example makes no external request. A live review starts only when the writer chooses Run review. The site sends the visible story or excerpt, its named reporting passages, editorial question, audience information and any available component descriptions to the model connection the administrator selected. Site-model usage is charged under that connection’s terms. A local model can run on the publisher's own hardware. For the optional private service, the plugin first checks its reviewer configuration and then sends the same material over HTTPS with the installation credential.
 
-The plugin stores the operation status and a keyed fingerprint for 24 hours to prevent duplicate calls and administer site limits. The WordPress plugin puts no draft or review text into its operation table. The tab holds review notes. Applying a passage edit changes ordinary WordPress draft content, which WordPress can autosave. The provider, publisher service and host may keep their own records. Read the site's policy before submitting unpublished reporting. The public Story Review site's sponsored allowance is separate.
+The plugin keeps a receipt and a fingerprint of each review request for 24 hours to recognize retries and enforce site limits. A random key created for this plugin stays on your site until you uninstall it. A private review service receives the receipt ID so it can recognize the same request. The local receipt table contains no draft or review text.
+
+The tab holds review notes. Applying a passage edit changes ordinary WordPress draft content, which WordPress can autosave. The provider, publisher service and host may keep their own records. Read the site's policy before submitting unpublished reporting. The public Story Review site's sponsored allowance is separate.
 
 The administrator selects the provider. For provider terms and data handling, consult the selected service, for example [OpenAI terms](https://openai.com/policies/services-agreement/) and [privacy](https://openai.com/policies/privacy-policy/), [Anthropic terms](https://www.anthropic.com/legal/commercial-terms) and [privacy](https://www.anthropic.com/legal/privacy), or [Google API terms](https://ai.google.dev/gemini-api/terms) and [privacy](https://policies.google.com/privacy). A publisher operating its own service supplies the retention notice displayed to its writers.
 

@@ -19,6 +19,8 @@ if ( ! defined( 'SYNTHESIS_STORY_REVIEW_SERVICE_TOKEN' ) ) { define( 'SYNTHESIS_
 $posts = array(); $ids = array();
 add_filter( 'pre_http_request', function( $pre, $options, $url ) use( $saved, &$posts ) {
     if ( strpos( $url, 'https://publisher.example.test/' ) !== 0 ) { return $pre; }
+    $key = get_option( \Synthesis\StoryReview\RECEIPT_KEY_OPTION );
+    story_review_expect( is_string( $key ) && strlen( $key ) === 64 && strpos( serialize( $options ), $key ) === false, 'The site key must stay local.' );
     story_review_expect( $options['redirection'] === 0, 'The private credential must stay on the configured service.' );
     story_review_expect( $options['headers']['Authorization'] === 'Bearer ' . SYNTHESIS_STORY_REVIEW_SERVICE_TOKEN, 'The installation credential must reach the private service.' );
     $document = $saved['review'];
@@ -29,11 +31,11 @@ add_filter( 'pre_http_request', function( $pre, $options, $url ) use( $saved, &$
     } else { $document = array( 'fingerprint'=>$document['fingerprint'] ); }
     return array( 'headers'=>array(), 'body'=>wp_json_encode($document), 'response'=>array( 'code'=>200,'message'=>'OK' ) );
 }, 10, 3 );
-$submit = function ( $nonce ) use( $post_id, $input, $op ) {
+$submit = function ( $nonce, $changes = array() ) use( $post_id, $input, $op ) {
     $request = new \WP_REST_Request( 'POST', '/synthesis-story-review/v1/posts/' . $post_id . '/reviews' );
     if ( $nonce ) { $request->set_header( 'X-WP-Nonce', $nonce ); }
     $request->set_header( 'Content-Type', 'application/json' );
-    $request->set_body( wp_json_encode( array( 'operation'=>$op, 'input'=>$input ) ) );
+    $request->set_body( wp_json_encode( array( 'operation'=>$op, 'input'=>array_merge( $input, $changes ) ) ) );
     return rest_do_request( $request );
 };
 try {
@@ -44,10 +46,33 @@ try {
     story_review_expect( $submit( $nonce )->get_status() === 403, 'The private route must respect the site AI setting.' );
     remove_filter( 'wp_supports_ai',$off );
     $receipt=\Synthesis\StoryReview\receipt_id( $post_id, $op );
+    story_review_expect( $receipt !== \Synthesis\StoryReview\receipt_id( $post_id + 1, $op ), 'Receipts must be scoped to the post.' );
+    story_review_expect( $receipt !== \Synthesis\StoryReview\operation_digest( 'snapshot', get_current_blog_id() . '|' . get_current_user_id() . '|' . $post_id . '|' . $op ), 'A local snapshot must have a separate purpose from the service key.' );
+    $broken_key = static function () { return 'malformed'; };
+    add_filter( 'pre_option_' . \Synthesis\StoryReview\RECEIPT_KEY_OPTION, $broken_key );
+    try {
+        story_review_expect( 503 === $submit( $nonce )->get_status() && empty( $posts ), 'Key failure must stop before forwarding the draft.' );
+    } finally {
+        remove_filter( 'pre_option_' . \Synthesis\StoryReview\RECEIPT_KEY_OPTION, $broken_key );
+    }
     $ids[]=$receipt;
     $first=$submit( $nonce );
     story_review_expect( $first->get_status() === 200 && $first->get_data()['review']['fingerprint'] === $saved['review']['fingerprint'], 'A private result did not return.' );
-    story_review_expect( $submit( $nonce )->get_status() === 200 && count($posts) === 2 && $posts[0] === $posts[1], 'The private retry did not reuse the exact key.' );
+    story_review_expect( $posts === array( $receipt ), 'The private service must receive this attempt’s receipt ID.' );
+    // Emulate a site rotating its login material without changing the real site configuration.
+    $rotate = static function ( $value, $scheme ) { return 'auth' === $scheme ? 'fictional replacement for this test' : $value; };
+    add_filter( 'salt', $rotate, 10, 2 );
+    try {
+        story_review_expect( $receipt === \Synthesis\StoryReview\receipt_id( $post_id, $op ), 'The original receipt was lost when the site rotated its login material.' );
+        story_review_expect( $submit( $nonce )->get_status() === 200 && count($posts) === 2 && $posts[0] === $posts[1], 'The private retry did not reuse the exact key.' );
+        $changed = $submit( $nonce, array( 'draft'=>$input['draft'] . ' An additional sentence.' ) );
+        story_review_expect( $changed->get_status() === 409 && $changed->get_data()['code'] === 'story_review_changed' && count( $posts ) === 2, 'A different draft must never reuse the first request.' );
+        $status = new \WP_REST_Request( 'GET', '/synthesis-story-review/v1/posts/' . $post_id . '/reviews/' . $op );
+        $status->set_header( 'X-WP-Nonce', $nonce );
+        story_review_expect( rest_do_request( $status )->get_data()['state'] === 'used', 'Status must find the original receipt after rotation.' );
+    } finally {
+        remove_filter( 'salt', $rotate, 10 );
+    }
     story_review_expect( \Synthesis\StoryReview\receipt_status( $receipt )['state'] === 'used', 'The site did not record completion.' );
     $new=\Synthesis\StoryReview\receipt_id( $post_id,wp_generate_uuid4() );
     $ids[]=$new;
@@ -55,7 +80,7 @@ try {
     story_review_expect( is_wp_error( $limited ) && $limited->get_error_code() === 'story_review_allowance', 'A full allowance must stop before a second call.' );
     wp_set_current_user( 0 );
     story_review_expect( $submit( $nonce )->get_status() === 403, 'A signed-out reader cannot submit a post.' );
-    \WP_CLI::success( 'Site permission, AI policy, private forwarding, replay, status and daily allowance passed. No provider call.' );
+    \WP_CLI::success( 'Site permission, AI policy, private forwarding, login rotation, replay, changed draft, status and daily allowance passed. No provider call.' );
 } finally {
     global $wpdb;
     foreach ( $ids as $id ) { $wpdb->delete( \Synthesis\StoryReview\ledger_table(), array( 'receipt'=>$id ) ); }

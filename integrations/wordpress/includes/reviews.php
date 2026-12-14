@@ -29,6 +29,8 @@ function read_status( $request ) {
         $row = receipt_status( receipt_id( $request['id'], $request['operation'] ) );
     } catch ( \InvalidArgumentException $error ) {
         return problem( 'input', $error->getMessage(), 400 );
+    } catch ( \Throwable $error ) {
+        return problem( 'storage', 'The site could not check this attempt. Your draft is still open.', 503, 'unknown' );
     }
     if ( ! $row ) { return problem( 'missing', 'There is no current receipt for this attempt.', 404, 'unknown' ); }
     $state = $row['state'] === 'pending' && intval( $row['started'] ) < time() - 600 ? 'unknown' : $row['state'];
@@ -88,6 +90,8 @@ function run_review( $request ) {
         $plan = native_request( $input, $body['games'] ?? null );
     } catch ( \InvalidArgumentException $error ) {
         return problem( 'input', $error->getMessage(), 400 );
+    } catch ( \Throwable $error ) {
+        return problem( 'storage', 'The site could not reserve a review. Your story is still open.', 503 );
     }
     $private = $settings['mode'] === 'private';
     try {
@@ -105,7 +109,11 @@ function run_review( $request ) {
     } catch ( \Throwable $error ) {
         return problem( 'unavailable', 'The site’s review connection is unavailable. Your administrator can check its provider and model. Your story is still open.', 503 );
     }
-    $fingerprint = hash_hmac( 'sha256', wp_json_encode( array( $input, $plan['payload'], $destination ) ), wp_salt( 'auth' ) );
+    try {
+        $fingerprint = operation_digest( 'snapshot', wp_json_encode( array( $input, $plan['payload'], $destination ) ) );
+    } catch ( \Throwable $error ) {
+        return problem( 'storage', 'The site could not reserve a review. Your story is still open.', 503 );
+    }
     $reserved = reserve( $receipt, $fingerprint, $settings );
     $replay = $private && is_wp_error( $reserved ) && $reserved->get_error_code() === 'story_review_duplicate' &&
         in_array( $reserved->get_error_data()['attempt'], array( 'used','unknown' ), true );

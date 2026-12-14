@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {after,before,test} from "node:test";
 import {execFile} from "node:child_process";
 import {promisify} from "node:util";
-import {mkdtemp,readFile,rm} from "node:fs/promises";
+import {mkdtemp,readFile,readdir,rm} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {fileURLToPath,pathToFileURL} from "node:url";
@@ -18,6 +18,15 @@ before(async()=>{
   saved=JSON.parse(await readFile(join(target,"assets","practice.json"),"utf8"));
 });
 after(async()=>{if (folder) await rm(folder,{recursive:true,force:true});});
+
+test("installed PHP keeps WordPress login material out of review receipts and fingerprints",async()=>{
+  const files=(await readdir(target,{recursive:true})).filter(name=>name.endsWith(".php"));
+  assert.ok(files.includes(join("includes","operations.php")) && files.includes(join("includes","reviews.php")));
+  for(const name of files){
+    const source=await readFile(join(target,name),"utf8");
+    assert.doesNotMatch(source,/\b(?:wp_salt|wp_hash)\s*\(|\b(?:AUTH|SECURE_AUTH|LOGGED_IN|NONCE)_(?:KEY|SALT|COOKIE)\b|\$_COOKIE\b/i,name);
+  }
+});
 
 test("the packaged PHP request matches the standalone reading order and reporting records",async()=>{
   const fixtures=join(folder,"requests.json");
