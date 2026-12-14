@@ -570,7 +570,7 @@ export function setSourceMatch(note, match) {
   } else {
     note.kind = "source-match";
     note.reason = note.game && note.evidence ? note.proposal?.reason ?? (note.game.name + " · " + note.game.field + ". Compare the two quoted values for this game.") :
-      independent ? (note.reportingQuestion ?? "Compare this part of your draft with the highlighted words. What does the record establish?") : "Compare the quoted record below with the subject, place, date and unit in your draft.";
+      independent ? (note.reportingQuestion ?? "Compare this part of your draft with the highlighted words. What does the record establish?") : "Compare your draft with the highlighted record. For quoted words, check who said them. For a factual claim, check the subject, place, date and unit.";
   }
   note.title = recordTitles[note.kind];
 }

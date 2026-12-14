@@ -222,6 +222,26 @@ function readRating(value) {
   return word.toLowerCase() === label ? word : undefined;
 }
 
+// A model sometimes starts a rating excerpt at the attribution after quoted
+// speech and capitalizes the first word. Recover only the unique original span.
+// Keep the dialogue, source evidence and all other citations strictly literal.
+function ratingPassage(lines, row) {
+  const exact = locate(lines, row);
+  if (exact) return exact;
+  const line = Number.isInteger(row?.paragraph) && lines[row.paragraph - 1];
+  const quote = row?.quote;
+  if (!line || typeof quote !== "string" || line.text.includes(quote) ||
+      !/^\p{Lu}\p{Ll}{2,}\s+\S+\s+\S+\s+\S/u.test(quote)) return null;
+  const [initial] = quote;
+  const lower = initial.toLowerCase();
+  if (lower === initial || lower.toUpperCase() !== initial) return null;
+  const original = locate(lines, {paragraph:row.paragraph, quote:lower + quote.slice(initial.length)});
+  if (!original) return null;
+  const before = line.text.slice(0, original.start - line.start);
+  if (!/[,?!…。，！？،]["”’»›]\s+$/u.test(before)) return null;
+  return original;
+}
+
 function anchoredProfile(raw, lines) {
   if (raw && typeof raw === "object" && !Array.isArray(raw)) {
     const entries = Object.entries(raw);
@@ -233,7 +253,7 @@ function anchoredProfile(raw, lines) {
   if (!Array.isArray(raw) || raw.length !== axes.length) throw new UnreadableReview("The five ratings are incomplete.");
   return axes.map(axis => {
     const row = raw.find(r => r?.id === axis.id);
-    const passage = locate(lines, row);
+    const passage = ratingPassage(lines, row);
     const rating = readRating(row?.rating);
     if (!passage || !rating || !countWords(row.reason)) {
       throw new UnreadableReview("A rating could not be matched to the draft.");
