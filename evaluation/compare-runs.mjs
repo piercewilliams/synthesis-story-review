@@ -23,11 +23,36 @@ function assessment(reading) {
   return "<section><strong>"+escape(ratingLabel(reading))+"</strong><p>Paragraph "+
     reading.paragraph+"</p><blockquote>"+escape(reading.quote)+"</blockquote><p>"+escape(reading.reason)+"</p><p>"+escape(reading.advice)+"</p></section>";
 }
-const outcomeText={same:"Same reading",changed:"Different status or evidence",leftOnly:"Only in the first reading",rightOnly:"Only in the second reading"};
+const outcomeText={same:"Same status and source passage",changed:"Different status or evidence",leftOnly:"Only in the first reading",rightOnly:"Only in the second reading"};
+function citation(passage){
+  if(!passage)return "";
+  const name=passage.name??"Draft";
+  return '<p class="caption">'+escape(name)+" · Paragraph "+escape(passage.paragraph)+"</p><blockquote>"+escape(passage.quote)+"</blockquote>";
+}
+const answerKinds={editorial:"Editorial advice",source:"Based on the record","needs-reporting":"Needs reporting",unavailable:"Question still open"};
+const editKinds={keep:"Keep",report:"Check the reporting",replace:"Change the wording"};
+function adviceColumn(label,{answer,suggestions}){
+  const parts=["<section><h4>"+label+"</h4>"];
+  if(answer) {
+    parts.push("<strong>"+escape(answerKinds[answer.kind])+"</strong><p>"+escape(answer.text)+"</p>",
+      citation(answer.passage),citation(answer.evidence));
+  }
+  if(!suggestions?.length)parts.push(suggestions==null ? "<p>No edit plan was recorded.</p>" : "<p>The reviewer suggested no edits.</p>");
+  else for(const edit of suggestions) {
+    const title=edit.kind==="move" ? "Move paragraph "+edit.paragraph+" before paragraph "+edit.beforeParagraph : editKinds[edit.kind];
+    parts.push('<div class="review-findings"><strong>'+escape(title)+"</strong>",citation(edit),
+      "<p>"+escape(edit.direction)+"</p>");
+    if(edit.replacement)parts.push('<p class="caption">Suggested wording</p><blockquote>'+escape(edit.replacement)+"</blockquote>");
+    if(edit.reason)parts.push("<p>"+escape(edit.reason)+"</p>");
+    for(const record of edit.records)parts.push("<strong>Record cited for the draft</strong>",citation(record));
+    parts.push("</div>");
+  }
+  return parts.join("")+"</section>";
+}
 function claimEvidence(readings){
   if(!readings.length)return "<p>No finding at this exact passage.</p>";
   return readings.map(c=>"<p>"+escape(c.kind==="source-match"?"Proposed "+(c.proposal?.kind??"source match"):c.kind)+
-    " · "+escape(c.reason)+"</p>"+(c.evidence?"<blockquote>"+escape(c.evidence.quote)+"</blockquote>":"")).join("");
+    " · "+escape(c.reason)+"</p>"+citation(c.evidence)).join("");
 }
 export async function calibrationHtml(report) {
   const css=await readFile(new URL("../compare.css",import.meta.url),"utf8");
@@ -36,7 +61,7 @@ export async function calibrationHtml(report) {
   const parts=['<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">',
     '<meta http-equiv="Content-Security-Policy" content="default-src \'none\';style-src \'unsafe-inline\';base-uri \'none\';form-action \'none\'">',
     "<title>Compare reviewer runs | Synthesis Story Review</title><style>"+css+
-      "table{border-collapse:collapse;width:100%;}th,td{padding:.4rem;text-align:left;border-bottom:1px solid #bbb}.table-scroll{overflow:auto}</style>",
+      "table{border-collapse:collapse;width:100%;}th,td{padding:.4rem;text-align:left;border-bottom:1px solid #bbb}.table-scroll{overflow:auto}main{overflow-wrap:anywhere}pre{white-space:pre-wrap}.review-findings{margin:.75rem 0}.review-findings p:last-child{margin-bottom:0}</style>",
     '<body class="offline-comparison"><main><h1>Compare reviewer runs</h1><p>'+escape(typeText[type])+
     "</p><p><strong>First reviewer</strong> · "+escape(left.provider+" / "+left.model)+"<br><strong>Second reviewer</strong> · "+
     escape(right.provider+" / "+right.model)+"</p><p>Matched complete reviews for <strong>"+c.pairedReviews+" of "+c.planned+
@@ -66,6 +91,12 @@ export async function calibrationHtml(report) {
     parts.push("<details><summary>Article "+(i+1)+" · "+escape(article.state==="pairedReviews"?"Matched drafts":article.state)+"</summary>");
     if(article.state!=="pairedReviews"){parts.push("<p>First run: "+escape(article.leftStatus)+". Second run: "+escape(article.rightStatus)+".</p></details>");return;}
     parts.push("<p><strong>First reading</strong> · "+escape(scorecardLine(article.scorecards?.left))+"</p><p><strong>Second reading</strong> · "+escape(scorecardLine(article.scorecards?.right))+"</p>");
+    if(article.advice) {
+      const {question,left,right}=article.advice;
+      parts.push("<h3>What each reviewer suggested</h3>");
+      if(question)parts.push("<p><strong>Writer’s question</strong> "+escape(question)+"</p>");
+      parts.push('<div class="comparison-columns">'+adviceColumn("First reading",left)+adviceColumn("Second reading",right)+"</div>");
+    }
     for(const axis of axes){
       const pair=article.axes[axis.id];
       parts.push("<details><summary>"+escape(axis.label)+" · "+escape(ratingLabel(pair.left))+" → "+escape(ratingLabel(pair.right))+" · "+
@@ -73,8 +104,8 @@ export async function calibrationHtml(report) {
         assessment(pair.left)+assessment(pair.right)+"</div></details>");
     }
     parts.push("<details><summary>Fact-check passages</summary>");
-    for(const claim of article.factCheck.claims)parts.push("<h3>"+escape(outcomeText[claim.outcome])+"</h3><blockquote>"+
-      escape(claim.quote)+'</blockquote><div class="comparison-columns"><section>'+claimEvidence(claim.left)+"</section><section>"+
+    for(const claim of article.factCheck.claims)parts.push("<h3>"+escape(outcomeText[claim.outcome])+"</h3>"+citation(claim)+
+      '<div class="comparison-columns"><section><h4>First reading</h4>'+claimEvidence(claim.left)+"</section><section><h4>Second reading</h4>"+
       claimEvidence(claim.right)+"</section></div>");
     parts.push("</details></details>");
   });
