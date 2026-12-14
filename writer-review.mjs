@@ -85,8 +85,31 @@ const scheduleTime = new RegExp("\\b(?:(?:opens?|closes?|leaves?|departs?|arrive
 const scheduleTerms = /\b(?:hours of operation|business hours|open(?:s|ing)?|clos(?:e[sd]?|ing|ure)|all day|all night|around the clock|cancelled|canceled|suspended)\b|24\/7/iu;
 const amountWord = "a|an|half|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred";
 const durationAmount = new RegExp("\\b(?:\\d+(?:[.,]\\d+)?|(?:" + amountWord + ")(?:[ -](?:" + amountWord + "))*)[ -]+(?:(?:extra|additional|more|fewer|working|business)[ -]+)?(?:seconds?|minutes?|hours?|days?|weeks?)\\b", "giu");
-const givesTime = text => clockTime.test(text) || scheduleTime.test(text.replace(durationAmount, "a duration"));
-const canCompareHours = text => givesTime(text) || (scheduleTerms.test(text) && text.search(durationAmount) < 0);
+// An opening hour may be recorded as the time a person unlocks a building.
+// Keep the action, place and hour together. A price can also be locked at six.
+const accessPlace = "(?:doors?|gates?|entrances?|exits?|offices?|rooms?|halls?|buildings?|shops?|windows?|stations?|libraries|library|cent(?:er|re)s?)";
+const lockAction = "(?:un)?lock(?:s|ed|ing)?";
+const accessEvent = "(?:" + lockAction + "(?:\\s+[\\p{L}’'-]+){0,5}\\s+" + accessPlace
+  + "|" + accessPlace + "\\s+(?:(?:is|are|was|were|will be)\\s+)?" + lockAction + ")";
+const accessTime = new RegExp("\\b" + accessEvent + "\\s+(?:at|by)\\s+" + bareHour
+  + "(?:" + endOfHour + "|(?=\\s+so\\b))"
+  + "|\\b(?:at|by)\\s+" + bareHour + ",\\s+(?:[\\p{L}’'-]+\\s+){0,5}" + accessEvent + "\\b", "iu");
+function givesTime(text) {
+  if (clockTime.test(text)) return true;
+  const schedule = text.replace(durationAmount, "a duration");
+  return scheduleTime.test(schedule) || accessTime.test(schedule);
+}
+function canCompareHours({quote, context}) {
+  // An excerpt can end midway through "at six locations" or "at sixteen".
+  // Check the same event in place, without borrowing a later sentence's hour.
+  const access = accessTime.exec(quote);
+  if (access && access.index + access[0].length === quote.trimEnd().length) {
+    const start = context.indexOf(quote) + access.index;
+    const original = accessTime.exec(context.slice(start));
+    return original?.index === 0 && original[0] === access[0];
+  }
+  return givesTime(quote) || (scheduleTerms.test(quote) && quote.search(durationAmount) < 0);
+}
 const timingAdvice = text => /^(?:please\s+|you (?:can|should|could|may)\s+)?(?:leave|depart|arrive|start|set (?:off|out)|plan to leave)\b/iu.test(text)
   && /\b(?:earl(?:y|ier)|later|before|ahead)\b/iu.test(text) && text.search(durationAmount) >= 0 && !givesTime(text);
 
@@ -699,7 +722,7 @@ export async function recordFindings(draft, record, reply, draftLines = paragrap
       } else if (inferredTiming && cited.quote.search(durationAmount) < 0) {
         note.kind = "unconfirmed";
         note.reason = "Which part of the record gives the extra time behind this advice?";
-      } else if (givesTime(passage.quote) && !canCompareHours(cited.quote)) {
+      } else if (givesTime(passage.quote) && !canCompareHours(evidence)) {
         note.kind = "unconfirmed";
         note.reason = "The cited words do not establish a time. Which part of the record gives the hours?";
       } else if (raw.kind === "advice" || (raw.kind === "supported" && inferredTiming)) {
