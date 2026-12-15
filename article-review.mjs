@@ -8,9 +8,21 @@ export const ratingScale = editorialRubric.levels.map(({label, meaning}) => ({la
 export const ratings = ratingScale.map(level => level.label);
 const ratingWords = [...ratings, ...editorialRubric.unassessed];
 
+function needsReporting(fact) {
+  return ["fact-to-check","unconfirmed","contradicted"].includes(fact?.kind) || fact?.proposal?.kind === "contradicted";
+}
+
+// A reporter can keep a name, an image or the structure of a passage while
+// checking its claim. Only intercept an endorsement of the entire wording.
+function endorsesWording(text) {
+  return /^(?:keep|retain|preserve)(?: (?:it|this|that|these|the)(?: (?:current|original|existing))?(?: (?:wording|phrasing|sentence|passage|line|words|claim))?)?(?: as (?:is|written))?(?:[.!]?| (?:as|because|since) .+)$/iu.test(text)
+    && !/\b(?:if|unless|but|once|after|verify|confirm|check|provided)\b/iu.test(text);
+}
+
 export function ratingDecision(row) {
   const level = ratings.indexOf(row.rating);
   if (row.nextStep) {
+    if (level >= 3 && needsReporting(row.relatedFact)) return {kind:"more-evidence",label:"Check the claim",text:row.nextStep};
     if (level < 0) return {kind:"more-evidence", label:"What would help", text:row.nextStep};
     if (level >= 3) return {kind:"keep", label:"Worth keeping", text:row.nextStep};
     return {kind:"edit", label:"An edit to consider", text:row.nextStep};
@@ -192,7 +204,8 @@ export function articleRequest(input) {
 // A model can acknowledge a missing tally in the citation while calling the
 // figure wrong in a different panel. Intervene only on the same draft words.
 function assertsCountVerdict(text) {
-  return /\b(?:number|count|figure|total) (?:is|was) (?:inaccurate|incorrect|false|wrong|correct|accurate)(?! (?:if|only|when|for|according|because))\b/iu.test(text) ||
+  return /^(?:replace|correct|remove) (?:the|this) (?:inaccurate|incorrect|false|wrong) (?:number|count|figure|total)\b/iu.test(text) ||
+    /\b(?:number|count|figure|total) (?:is|was) (?:inaccurate|incorrect|false|wrong|correct|accurate)(?! (?:if|only|when|for|according|because))\b/iu.test(text) ||
     /\b(?:record|register|source|evidence|tally|ledger|data) (?:explicitly |directly |clearly )?(?:contradicts|confirms|disproves|refutes)(?: (?:this|that|the) (?:number|count|figure|total|claim))?(?=[.!?,]|$)/iu.test(text);
 }
 
@@ -237,6 +250,30 @@ function keepReportingCredit(answer,credit) {
   if (expanded.length <= 1200) answer.text = expanded;
 }
 
+// A recommendation can quietly change what a count measures even when
+// the fact check got the original sentence right. Require a matched intake
+// on that sentence, and leave questions and separate completion records alone.
+const intakeCount = /\b(?:received|took in|accepted)\s+(\d[\d,]*)\s+(\p{L}+)\b/iu;
+const intakeAdvice = "Report how many were received. To say how many were completed, check the completion records.";
+function intakeOnly(passage, advice, facts, records) {
+  const incoming = intakeCount.exec(passage.quote);
+  if (!incoming || !advice || advice.includes("?")) return;
+  const [,count,unit] = incoming;
+  const completed = /\b(?:completed|finished)\b/iu;
+  if (completed.test(passage.quote) || !completed.test(advice)) return;
+  const active = /\b(?:completed|finished) (?:\d[\d,]* )?(\p{L}+)\b/giu;
+  const passive = /\b(\p{L}+) (?:(?:were|are|have been) )?(?:completed|finished)\b/giu;
+  const phrase = [...advice.matchAll(active),...advice.matchAll(passive)]
+    .find(match => match[1].toLowerCase() === unit.toLowerCase());
+  if (!phrase || records.some(record => completed.test(record.text))) return;
+  const end = advice.indexOf(",",phrase.index+phrase[0].length);
+  const assertion = end < 0 ? advice : advice.slice(0,end);
+  if (/\b(?:avoid|never|not|no|cannot|unless|check|verify|whether|if|unknown|unclear|without evidence)\b|n[’']t\b/iu.test(assertion)) return;
+  const matched = facts.find(f => f.start === passage.start && f.end === passage.end &&
+    f.proposal?.kind === "supported" && f.evidence && intakeCount.exec(f.evidence.quote)?.[1] === count);
+  return matched?.evidence;
+}
+
 function answerForWriter(question, raw, draftLines, records, facts) {
   const passage = locate(draftLines,raw?.passage);
   if (!passage || !["editorial","source","needs-reporting"].includes(raw.kind) ||
@@ -261,6 +298,12 @@ function answerForWriter(question, raw, draftLines, records, facts) {
   if (correctCount) {
     result.kind = "needs-reporting";
     result.text = "Describe what the record counts. " + limit.reason;
+  }
+  const intake = intakeOnly(passage,result.text,facts,records);
+  if (intake && intake.name === record.name) {
+    const words = locate(paragraphs(record.text),intake);
+    if (words) return {...result,kind:"needs-reporting",text:intakeAdvice,
+      evidence:{name:record.name,paragraph:intake.paragraph,...words}};
   }
   return {...result,evidence:{name:record.name,paragraph:citation.paragraph,...match}};
 }
@@ -384,10 +427,24 @@ export async function readArticle(input, analyze) {
   const comparison = checkReporting ? uncheckedLeadComparison(lines, facts) : null;
   if (comparison) facts.unshift(comparison);
   if (checkReporting) facts.push(...uncheckedDecisionPromises(lines,facts,records));
-  const overlappingFact = passage => facts.find(f => passage.start < f.end && f.start < passage.end);
+  const overlappingFact = passage => {
+    const matches = facts.filter(f => passage.start < f.end && f.start < passage.end);
+    return matches.find(needsReporting) ?? matches[0];
+  };
   for (const row of profile) {
     const fact = overlappingFact(row);
     if (fact && fact.kind !== "viewpoint") row.relatedFact = fact;
+    if (needsReporting(fact) && (endorsesWording(row.nextStep) || /^(?:report|check|verify)\.?$/iu.test(row.nextStep))) {
+      if (fact.decisionLimit) {
+        row.reason = "The record schedules a discussion. It leaves the decision date open.";
+        row.nextStep = "Say when the discussion is scheduled. Give a decision date if you can confirm it.";
+      } else if (fact.countLimit) {
+        row.reason = fact.reason;
+        row.nextStep = "Report what the tally counts or check the figure against a separate record.";
+      } else {
+        row.nextStep = "Compare the highlighted claim with your reporting before keeping this wording.";
+      }
+    }
     if (fact?.countLimit && row.start === fact.start && row.end === fact.end) {
       if (assertsCountVerdict(row.reason)) row.reason = fact.reason;
       if (assertsCountVerdict(row.nextStep)) row.nextStep = "Check the tally before stating this figure.";
@@ -423,10 +480,17 @@ export async function readArticle(input, analyze) {
   const credit = checkReporting && reportingCredit(article.draft,records);
   const plan = editorialPlan(reply.plan, lines).filter(edit => {
     if (gameFacts.some(f => f.start < edit.end && f.end > edit.start)) return false;
+    if (edit.kind === "keep" && needsReporting(overlappingFact(edit)) && endorsesWording(edit.direction)) return false;
     const limit = facts.find(f => f.countLimit && edit.start === f.start && edit.end === f.end);
     // Keep a useful edit, but never repeat a verdict the evidence cannot give.
     if (limit && (assertsCountVerdict(edit.direction) || assertsCountVerdict(edit.replacement))) return false;
     if (limit && assertsCountVerdict(edit.reason)) edit.reason = limit.reason;
+    if (edit.kind === "replace" && intakeOnly(edit,edit.replacement,facts,records)) {
+      edit.kind = "report";
+      edit.direction = intakeAdvice;
+      edit.reason = "The proposed wording turns a count of incoming work into a count of finished work.";
+      delete edit.replacement;
+    }
     if (removesCredit(article.draft,edit,credit)) {
       edit.kind = "report";
       edit.direction = "Check the speaker against your notes. " + credit.advice;
@@ -444,8 +508,8 @@ export async function readArticle(input, analyze) {
   }
   if (checkReporting) {
     const opening = lines.slice(0,3);
-    const concern = facts.find(f => opening.some(line => f.start >= line.start && f.end <= line.start+line.text.length) &&
-      (["fact-to-check","unconfirmed","contradicted"].includes(f.kind) || f.proposal?.kind === "contradicted"));
+    const concern = facts.find(f => needsReporting(f) &&
+      opening.some(line => f.start >= line.start && f.end <= line.start+line.text.length));
     if (concern && !plan.some(item => item.kind !== "keep" && item.start < concern.end && item.end > concern.start)) {
       const paragraph = 1+opening.findIndex(line=>concern.start >= line.start && concern.end <= line.start+line.text.length);
       const advice = concern === comparison

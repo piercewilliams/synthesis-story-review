@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {recordFindings} from "../../writer-review.mjs";
-import {readArticle, axes} from "../../article-review.mjs";
+import {readArticle, axes, ratingDecision} from "../../article-review.mjs";
 import {serializeReview} from "../../review-contract.mjs";
 import {portableDraft} from "../../comparison-core.mjs";
 import {retainReporting} from "../source-retention.mjs";
@@ -95,4 +95,19 @@ test("the answer, source check and rating explanations agree about a missing tal
   assert.equal((await read()).writerAnswer.kind,"unavailable");
   reply.writerAnswer={kind:"editorial",passage:{paragraph:2,quote:other},text:"The register contradicts the parking instructions."};
   assert.equal((await read()).writerAnswer.text,reply.writerAnswer.text);
+});
+
+test("a bare keep instruction cannot settle an explicitly unknown headcount",async()=>{
+  const input={draftId:"clinic",genre:"Report",draft:claim,source};
+  const reply={genre:"Report",profile:axes.map(({id},i)=>({id,paragraph:1,quote:claim,rating:"Strong",points:81,
+    reason:"The register confirms the figure.",nextStep:["report","Replace the inaccurate count with the right unit."][i] ?? "keep"})),
+    findings:[],plan:[],facts:[fact(claim,text,"unconfirmed")]};
+  const reading=await readArticle(input,()=>JSON.stringify(reply));
+  assert.equal(reading.average,81);
+  for(const row of reading.profile){
+    assert.equal(ratingDecision(row).kind,"more-evidence");
+    assert.match(row.reason,/residents/);
+    assert.match(row.nextStep,/tally|count/);
+    assert.doesNotMatch(row.nextStep,/inaccurate/);
+  }
 });

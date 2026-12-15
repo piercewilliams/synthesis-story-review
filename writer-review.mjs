@@ -539,7 +539,7 @@ export function uncheckedDecisionPromises(lines, findings, records) {
   for (const {passage,subject} of claims) {
     const evidence = discussions.get(subject);
     if (!evidence || scheduled.has(subject)) continue;
-    open.push({...factualQuestion(passage,true),kind:"unconfirmed",title:recordTitles.unconfirmed,evidence,
+    open.push({...factualQuestion(passage,true),kind:"unconfirmed",title:recordTitles.unconfirmed,evidence,decisionLimit:true,
       reason:"This record schedules discussion. Which record establishes when a decision will be made?"});
   }
   return open;
@@ -751,7 +751,7 @@ export async function recordFindings(draft, record, reply, draftLines = paragrap
         }
       }
       const inferredTiming = timingAdvice(passage.quote);
-      const unit = (raw.kind === "supported" || raw.kind === "contradicted") && unknownCount(passage.quote,evidence);
+      const unit = ["supported","contradicted","unconfirmed"].includes(raw.kind) && unknownCount(passage.quote,evidence);
       if (unit) {
         note.kind = "unconfirmed";
         note.countLimit = true;
@@ -759,6 +759,7 @@ export async function recordFindings(draft, record, reply, draftLines = paragrap
         note.evidence = evidence;
       } else if (raw.kind !== "advice" && promisesOnlyConsideration(passage.quote, evidence)) {
         note.kind = "unconfirmed";
+        note.decisionLimit = true;
         note.reason = "The cited passage promises consideration. What establishes that a decision will be made by then?";
         note.evidence = evidence;
       } else if (raw.kind === "unconfirmed") {
