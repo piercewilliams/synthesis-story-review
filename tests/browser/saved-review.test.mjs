@@ -14,6 +14,7 @@ const grantId = "245c5045-e0ad-4002-82e9-cbdb949ed8e0";
 const input = libraryTrial.input;
 const text = JSON.stringify(libraryTrial.reply);
 const reviewer = {provider:"fixture",model:"editor",settings:{}};
+const originalEditor = "Installed site · v2026.4.14 · build a01ee252be · Publisher plugin: Gazette v2.1.3";
 const reading = await readArticle(input, async () => text);
 const review = await serializeReview({...input,draftId:"library"},reading,reviewer);
 const fixture = {id:revision,story:{source:"desk",parent:"features",id:"library",version:"2"},
@@ -37,7 +38,7 @@ async function exercise(t, options = {}) {
     if (path === "api/review") {
       if (request.method() === "POST") {
         posts.push(request.postDataJSON());
-        return route.fulfill({json:{text,reviewer,...(options.off ? {} : {saveReceipt:"signed-test-receipt"})}});
+        return route.fulfill({json:{text,reviewer,editorVersion:originalEditor,...(options.off ? {} : {saveReceipt:"signed-test-receipt"})}});
       }
       return route.fulfill({json:{installation:options.off ? "public" : "self-hosted",
         provider:"Test reader",maxCharacters:48000,siteKey:null,...(options.off ? {} : {history:{enabled:true,retentionDays:14,allowFullSource:options.full===true}})}});
@@ -64,9 +65,10 @@ async function exercise(t, options = {}) {
       if (tail === "/"+revision && url.searchParams.has("axis")) {
         if (!grants.some(grant => grant.axis === url.searchParams.get("axis"))) return route.fulfill({status:404});
         const finding = review.profile.find(item => item.id === url.searchParams.get("axis"));
-        return route.fulfill({json:{role:"recipient",...fixture,finding}});
+        return route.fulfill({json:{role:"recipient",...fixture,finding,editorVersion:originalEditor}});
       }
-      if (tail === "/"+revision) return route.fulfill({json:{role:"owner",...fixture,input,review,grants}});
+      if (tail === "/"+revision) return route.fulfill({json:{role:"owner",...fixture,input,
+        review:options.legacy ? review : {...review,editorVersion:originalEditor},grants}});
       return route.fulfill({status:404});
     }
     const asset = path || "index.html";
@@ -92,9 +94,20 @@ async function readLibrary(page) {
   await page.getByRole("region",{name:"Your editing plan"}).waitFor();
 }
 
+test("old saved readings do not inherit the version of the opening editor", async t => {
+  const {page} = await exercise(t,{legacy:true});
+  await readLibrary(page);
+  await page.getByRole("button",{name:"Save a private review"}).click();
+  await page.getByLabel("Newsroom story link").fill(sourceLink);
+  await page.getByRole("button",{name:"Save this reviewed revision"}).click();
+  await page.getByRole("link",{name:"Open saved review"}).click();
+  assert.equal(await page.locator(".review-editor-version").innerText(),"The original editor version wasn’t recorded.");
+});
+
 test("a writer saves one reviewed revision, shares one rated passage, then revokes and deletes it", async t => {
   const {page,posts,mutations,context} = await exercise(t);
   await readLibrary(page);
+  assert.ok((await page.locator("#reading-reviewer").innerText()).includes(originalEditor));
   assert.equal(mutations.length,0);
   await page.getByRole("button",{name:"Save a private review"}).click();
   assert.match(await page.locator("#private-review").innerText(),/14 days/);
@@ -109,6 +122,7 @@ test("a writer saves one reviewed revision, shares one rated passage, then revok
   assert.deepEqual(mutations[0].body.sourceRetention,{mode:"none"});
   const editor = page.getByRole("region",{name:"Saved findings"});
   await editor.getByRole("link",{name:/Clarity/}).waitFor();
+  assert.ok((await page.locator(".review-editor-version").innerText()).includes(originalEditor));
   const decisions = page.getByRole("region",{name:"Editing and reporting decisions"});
   assert.ok((await decisions.innerText()).includes(review.editing.suggestions[0].direction));
   assert.ok((await decisions.innerText()).includes(review.factCheck.claims[0].quote));
@@ -125,6 +139,7 @@ test("a writer saves one reviewed revision, shares one rated passage, then revok
   const colleague = await context.newPage();
   await colleague.goto(link);
   await colleague.getByRole("heading",{name:"Clarity"}).waitFor();
+  assert.ok((await colleague.locator(".review-editor-version").innerText()).includes(originalEditor));
   assert.equal(await colleague.locator("blockquote").innerText(),row.quote);
   assert.match(await colleague.locator("main").innerText(),new RegExp(row.points+"/100"));
   assert.ok(!(await colleague.locator("main").innerText()).includes(input.source.text));

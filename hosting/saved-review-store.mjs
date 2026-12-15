@@ -88,7 +88,7 @@ export function openSavedReviewStore({database,scope,retentionDays,mode="cms"}) 
     },
     async finding(id,subject,axis) {
       const {rows}=await pool.query(`SELECT r.id,r.saved_at AS "savedAt",r.expires_at AS "expiresAt",
-        (${owner}) AS owner, row.value AS finding FROM ${records} r
+        (${owner}) AS owner, r.review->>'editorVersion' AS "editorVersion", row.value AS finding FROM ${records} r
         CROSS JOIN LATERAL jsonb_array_elements(r.review->'profile') AS row(value)
         WHERE ${visible} AND row.value->>'id'=$4`,[scope,id,subject,axis]);
       return rows[0];

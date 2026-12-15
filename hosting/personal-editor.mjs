@@ -8,6 +8,7 @@ import {Readable} from "node:stream";
 import {articleRequest,articleCharacterLimit} from "../article-review.mjs";
 import {readArticleInput} from "./sponsored-review.mjs";
 import {publicEditorAssets} from "./public-editor-assets.mjs";
+import {editorIdentity,renderInstallation} from "./installation.mjs";
 import {AccountError,chatgptAccount,registrationStore} from "./chatgpt-account.mjs";
 
 const root = new URL("../",import.meta.url);
@@ -29,6 +30,7 @@ function signInPage(title, message, status, showLaunchButton = false) {
 }
 
 export async function personalEditor(account, {port=0}={}) {
+  const editor = await editorIdentity("Personal editor");
   let launch = secret();
   let lastSignInPage;
   const sessionSecret = secret(), assets = new Set(publicEditorAssets);
@@ -95,7 +97,7 @@ export async function personalEditor(account, {port=0}={}) {
       if(req.method==="GET" && path==="/healthz") return await send(json({ready:true}));
       if(req.method==="GET" && path==="/provenance-policy.json") return await send(json({schema:"slopcheck.provenance-policy/1",available:{}}));
       if(req.method==="GET" && path==="/involvement-profile.json") return await send(json(null));
-      if(req.method==="GET" && path==="/api/review") return await send(json({provider:"OpenAI",installation:"personal-chatgpt",
+      if(req.method==="GET" && path==="/api/review") return await send(json({provider:"OpenAI",installation:"personal-chatgpt",editorVersion:editor.version,
         maxCharacters:articleCharacterLimit,siteKey:null,timeoutMs:180000,account:account.status()}));
       if(req.method==="POST" && path==="/api/account/connect") {
         const id=url.searchParams.get("registration");
@@ -114,7 +116,7 @@ export async function personalEditor(account, {port=0}={}) {
         catch(error){return await send(json({error:"Check the draft and named reporting records.",code:"personal_account"},error instanceof RangeError ? 413 : 400));}
         const model=req.headers["x-story-review-model"];
         const result=await account.review(model,articleRequest(input),signal);
-        return await send(json({text:result,reviewer:{provider:"openai",model,settings:{interface:"ChatGPT plan"}}}));
+        return await send(json({text:result,editorVersion:editor.version,reviewer:{provider:"openai",model,settings:{interface:"ChatGPT plan"}}}));
       }
       if(req.method==="POST" && path==="/api/import") {
         const {importNodeArticle}=await import("../article-input/node.mjs"); await importNodeArticle(req,res); return;
@@ -124,7 +126,8 @@ export async function personalEditor(account, {port=0}={}) {
       if(!assets.has(file)) return await send(text("Unknown page.",404));
       const ext=file.split(".").at(-1);
       const type={html:"text/html; charset=utf-8",mjs:"text/javascript",js:"text/javascript",json:"application/json",css:"text/css"}[ext]??"text/plain";
-      const body=req.method==="HEAD"?null:await readFile(new URL(file,root));
+      let body=req.method==="HEAD"?null:await readFile(new URL(file,root));
+      if (body && ext==="html") body=renderInstallation(body.toString("utf8"),null,editor);
       return await send(new Response(body,{headers:{"Content-Type":type}}));
     } catch(error) {
       if(res.headersSent || res.destroyed) return;

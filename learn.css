@@ -5,6 +5,22 @@
   font-family: var(--font-sans);
 }
 .sitebar { border-bottom: 1px solid var(--border); }
+.editor-identity {
+  width: min(100% - 3rem, 64rem);
+  margin: 0 auto;
+  padding: 0 0 .65rem;
+  color: #385749;
+  font: 500 .825rem/1.45 var(--font-sans);
+  overflow-wrap: anywhere;
+}
+.editor-details, .review-editor-version {
+  font: 400 .875rem/1.45 var(--font-sans);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+.editor-details { margin: 1rem 0; padding: .8rem 1rem; border-left: 3px solid #688573; }
+.editor-details h3, .editor-details p { font: inherit; margin: .2rem 0; }
+.editor-details h3 { font-weight: 650; }
 .bar-inner {
   width: min(100% - 3rem, 64rem);
   margin: auto;
@@ -308,7 +324,7 @@
   .profile-plate { max-width: 32rem; }
 }
 @media (max-width: 38rem) {
-  .bar-inner, .guide-main { width: calc(100% - 2.1rem); }
+  .bar-inner, .guide-main, .editor-identity, .installation-credit { width: calc(100% - 2.1rem); }
   .sitebar .brand { font-size: clamp(1rem, 5vw, 1.17rem); }
   .page-links { column-gap: .85rem; }
   .sitebar nav .editor-link { padding-inline: .55rem; font-size: .83rem; }

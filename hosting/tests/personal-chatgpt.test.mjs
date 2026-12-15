@@ -110,9 +110,12 @@ test("private launch, real OAuth verification and a complete full-story replay t
   assert.equal((await fetch(origin+"/auth/callback?"+answer)).status,200);
   const info=await (await fetch(origin+"/api/review",{headers:{cookie}})).json();
   assert.equal(info.installation,"personal-chatgpt");assert.deepEqual(info.account.models,[{id:"fixture-reviewer",label:"Test reviewer"}]);
+  assert.match(info.editorVersion,/^Personal editor · v.* · No publisher plugins$/);
+  assert.ok((await (await fetch(origin+"/",{headers:{cookie}})).text()).includes(info.editorVersion));
   assert.doesNotMatch(JSON.stringify(info),/local-test-token|refresh-test-token/);
   const review=()=>fetch(origin+"/api/review",{method:"POST",headers:{...common,"Content-Type":"application/json","X-Story-Review-Model":"fixture-reviewer"},body:JSON.stringify(libraryStory.input)});
   const response=await review();assert.equal(response.status,200);const reply=await response.json();
+  assert.equal(reply.editorVersion,info.editorVersion);
   assert.equal(state.accept, "text/event-stream");
   assert.equal(reply.reviewer.model,"fixture-reviewer");assert.equal(state.request.stream,true);assert.equal(state.request.store,false);
   assert.equal(state.refreshes,1);assert.match(state.request.input[0].content,/brass key/);

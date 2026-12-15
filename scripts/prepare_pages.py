@@ -53,8 +53,11 @@ def prepare(out, database_id, daily_limit, site_key, provider="", model="", scop
         shutil.copyfile(ROOT / name, public / name)
     (public / "involvement-profile.json").write_bytes(reference)
     (public / "provenance-policy.json").write_text('{"schema":"slopcheck.provenance-policy/1","available":{}}\n')
-    if installation_config:
-        subprocess.run(["node", str(ROOT / "scripts/brand-pages.mjs"), str(installation_config), str(public)], check=True)
+    stamp = subprocess.check_output(
+        ["node", str(ROOT / "scripts/brand-pages.mjs"), str(installation_config or ""), str(public)],
+        encoding="utf-8")
+    if not re.fullmatch(r"Public site · v\d{4}\.\d+\.\d+ · build [0-9a-f]{10} · No publisher plugins", stamp):
+        raise ValueError("Cannot identify the public editor build.")
     # Give each stylesheet revision a new browser cache key on the first visit after an update.
     styles = {css.name: hashlib.sha256(css.read_bytes()).hexdigest()[:16] for css in public.glob("*.css")}
     # Pages normally redirects HTML filenames to root-relative URLs. Serve the
@@ -82,6 +85,7 @@ def prepare(out, database_id, daily_limit, site_key, provider="", model="", scop
         shutil.copyfile(ROOT / "hosting" / name, out / "hosting" / name)
     config = (ROOT / "wrangler.toml").read_text().replace('pages_build_output_dir = "."','pages_build_output_dir = "public"')
     settings = {"STORY_REVIEW_DAILY_LIMIT":daily_limit, "STORY_REVIEW_SITE_KEY":site_key, "STORY_REVIEW_USAGE_SCOPE":scope}
+    settings["STORY_REVIEW_EDITOR_VERSION"] = stamp
     if provider:
         settings["STORY_REVIEW_REVIEW_PROVIDER"] = provider
     if model:

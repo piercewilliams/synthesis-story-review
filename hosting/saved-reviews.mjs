@@ -33,7 +33,7 @@ function selectFinding(row) {
   return Object.fromEntries(keys.map(key=>[key,row[key]??null]));
 }
 
-export function savedReviewService(config,store,{fetchPolicy=fetch}={}) {
+export function savedReviewService(config,store,{fetchPolicy=fetch,editorVersion}={}) {
   const standalone=config.mode==="standalone";
   const mode=standalone?{mode:"standalone"}:{};
   const policy=standalone?null:storyPolicy(config,fetchPolicy);
@@ -43,7 +43,7 @@ export function savedReviewService(config,store,{fetchPolicy=fetch}={}) {
     if (!identity?.subject) throw missing();
     if (standalone && reportingRecords(input).length) return undefined;
     const [inputHash,outputHash,metadata]=await Promise.all([inputDigest(input),sha256(text),reviewMetadata(reviewer)]);
-    return new SignJWT({inputHash,outputHash,reviewer,engine:metadata.fingerprint}).setProtectedHeader({alg:"HS256"})
+    return new SignJWT({inputHash,outputHash,reviewer,engine:metadata.fingerprint,editorVersion}).setProtectedHeader({alg:"HS256"})
       .setIssuer(config.origin).setAudience(audience).setSubject(opaqueSubject(config,identity.subject))
       .setJti(randomUUID()).setIssuedAt().setExpirationTime("30m").sign(config.key);
   }
@@ -52,7 +52,8 @@ export function savedReviewService(config,store,{fetchPolicy=fetch}={}) {
     const data=await payload(request,fields,1024*1024,["sourceRetention"]);
     const reference=standalone?null:storyReference(data.story);
     const subject=opaqueSubject(config,identity.subject);
-    if (typeof data.receipt!=="string" || data.receipt.length>8192 || typeof data.text!=="string" || !data.text.length ||
+    // The signed stamp can include 64 plugin names of up to 80 Unicode characters plus their versions.
+    if (typeof data.receipt!=="string" || data.receipt.length>48*1024 || typeof data.text!=="string" || !data.text.length ||
         !data.input || typeof data.input!=="object" || Array.isArray(data.input) || Object.hasOwn(data.input,"draftId")) throw invalid();
     let claims;
     try {
@@ -80,6 +81,8 @@ export function savedReviewService(config,store,{fetchPolicy=fetch}={}) {
     try {
       const reading=await readArticle(input,async()=>data.text);
       review=await serializeReview(input,reading,claims.reviewer);
+      // An open editor can outlive a release. Use only the original signed stamp.
+      if (claims.editorVersion) review.editorVersion=claims.editorVersion;
     } catch {throw new HistoryError(422,"The original reading could not be anchored to the submitted revision.");}
     const {draftId,...article}=input;
     const retained=retainReporting(article,review,data.sourceRetention,config.allowFullSource);
@@ -133,7 +136,8 @@ export function savedReviewService(config,store,{fetchPolicy=fetch}={}) {
     if (axis) {
       const row=await store.finding(id,subject,axis);
       if (!row) throw missing();
-      return json({...publicMeta(row),...mode,role:row.owner?"owner":"recipient",finding:selectFinding(row.finding)});
+      return json({...publicMeta(row),...mode,role:row.owner?"owner":"recipient",finding:selectFinding(row.finding),
+        ...(row.editorVersion ? {editorVersion:row.editorVersion} : {})});
     }
     const row=await store.full(id,subject);
     if (!row) throw missing();

@@ -131,6 +131,11 @@ test("the installed editor previews an edition over trusted TLS and rechecks it 
   assert.equal((await fetch(base+"/")).status,200);
   const settings = await (await fetch(base+"/api/review")).json();
   assert.deepEqual(settings.publisherSources,{configured:true});
+  const editor = await (await fetch(base+"/")).text();
+  assert.match(settings.editorVersion,/Installed site · v\d{4}\.\d+\.\d+ · build [0-9a-f]{10} · Publisher plugins: desk v1\.0\.0, staff v1\.0\.0/);
+  assert.ok(editor.split("</header>")[0].includes(settings.editorVersion));
+  assert.ok(editor.split('id="review-settings"')[1].includes(settings.editorVersion));
+  assert.ok(!editor.includes(credential) && !editor.includes(route.endpoint));
   assert.deepEqual(settings.reviewer,reviewer);
   assert.equal(requests.length,0);
   const privatePreview = await post("/api/import",{url:"https://staff.example.org/stories/library"});
@@ -151,6 +156,7 @@ test("the installed editor previews an edition over trusted TLS and rechecks it 
   const accepted = await post("/api/review",input,headers);
   assert.equal(accepted.status,200);
   const result = await accepted.json();
+  assert.equal(result.editorVersion,settings.editorVersion);
   assert.equal(result.saveReceipt,undefined);
   assert.equal((await readArticle(input,()=>result.text)).profile.length,5);
   assert.equal(prompts[0].draft.at(-1).text,"The reporter checked the closing time again.");

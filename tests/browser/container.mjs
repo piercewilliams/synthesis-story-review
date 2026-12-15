@@ -4,6 +4,7 @@ import {readFile} from "node:fs/promises";
 import test from "node:test";
 import {chromium, devices, webkit} from "playwright-core";
 import {publicEditorAssets} from "../../hosting/public-editor-assets.mjs";
+import {editorIdentity,renderInstallation} from "../../hosting/installation.mjs";
 import {libraryStory} from "../../library-reading.mjs";
 
 const url = new URL(process.env.STORY_REVIEW_CONTAINER_URL);
@@ -14,10 +15,15 @@ const phone = process.env.STORY_REVIEW_TEST_BROWSER === "webkit";
 
 test("the image serves every editor asset and keeps private files private", async () => {
   const failures = [];
+  const identity = await editorIdentity("Installed site");
+  const settings = await (await fetch(new URL("/api/review",url))).json();
+  assert.equal(settings.editorVersion, identity.version);
   for (const file of publicEditorAssets) {
     const response = await fetch(new URL(file, url));
     const bytes = Buffer.from(await response.arrayBuffer());
-    if (!response.ok || !bytes.length || !bytes.equals(await readFile(new URL(file, root)))) {
+    const original = await readFile(new URL(file, root));
+    const expected = file.endsWith(".html") ? Buffer.from(renderInstallation(original.toString("utf8"), null, identity)) : original;
+    if (!response.ok || !bytes.length || !bytes.equals(expected)) {
       failures.push([file, response.status, bytes.length]);
     }
     if (response.ok && /\.m?js$/.test(file)) assert.match(response.headers.get("content-type"), /^text\/javascript/, file);
@@ -57,6 +63,7 @@ test("the packaged editor starts and loads the worked story and recorded compari
   assert.ok(modules.has("/account-review.mjs"));
   for (const file of publicEditorAssets.filter(file => file.endsWith(".html") && file !== "index.html")) {
     await page.goto(new URL(file === "compare.html" ? file + "#recorded" : file, url).href);
+    assert.match(await page.locator(".editor-identity").innerText(),/^Installed site · v.* · No publisher plugins$/);
     if (file === "article-example.html") await page.locator("#practice-workspace .draft-edits").waitFor();
     if (file === "compare.html") await page.getByRole("heading", {name:"What the two reviews found"}).waitFor();
   }

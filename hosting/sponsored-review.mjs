@@ -93,6 +93,7 @@ export async function sponsoredReview(request, settings) {
     const text = await generateReading(settings,job,signal);
     const reviewer = reviewerIdentity(settings);
     const result = {text, reviewer};
+    if (settings.editorVersion) result.editorVersion = settings.editorVersion;
     if (settings.issueSaveReceipt && sourceReceipt === null) {
       // Optional private storage can be unavailable while the editorial reading succeeds.
       try { result.saveReceipt = await settings.issueSaveReceipt(input, text, reviewer); } catch { /* No receipt grants a save. */ }
