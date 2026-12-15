@@ -1,5 +1,8 @@
 import {createHmac} from "node:crypto";
 import {axes} from "../article-review.mjs";
+import {editorialPlan} from "../article-edits.mjs";
+import {paragraphs} from "../writer-review.mjs";
+import {portableDraft} from "../comparison-core.mjs";
 import {inputDigest} from "../review-contract.mjs";
 import {pointCounts,pointScorecard,recordPointPair} from "./point-scores.mjs";
 
@@ -17,8 +20,39 @@ function measured(row) {
   return {word:row.rating,position:row.position,points:row.points??null,paragraph:row.paragraph,quote:row.quote,reason:row.reason,
     advice:row.recommendation?.text??row.nextStep};
 }
+function adviceFor(row) {
+  const {review}=portableDraft(row,row.review);
+  const {writerAnswer:answer}=review;
+  const advice={answer:null,suggestions:null};
+  // Select fields explicitly. Moves carry two full paragraphs in the editor.
+  if(answer) {
+    const {kind,text,passage,evidence}=answer;
+    advice.answer={kind,text};
+    if(passage) advice.answer.passage={paragraph:passage.paragraph,quote:passage.quote};
+    if(evidence) advice.answer.evidence={name:evidence.name,paragraph:evidence.paragraph,quote:evidence.quote};
+  }
+  const saved=review.editing?.suggestions;
+  if(saved==null)return advice;
+  if(!Array.isArray(saved))throw new Error("Expected a list of editorial suggestions.");
+  const edits=editorialPlan(saved,paragraphs(row.draft));
+  if(edits.length!==saved.length || edits.some((edit,i)=>edit.start!==saved[i].start || edit.end!==saved[i].end))
+    throw new Error("A saved suggestion does not match its original draft passage.");
+  advice.suggestions=edits.map(({kind,paragraph,quote,start,end,direction,reason,replacement,beforeParagraph})=>{
+    // The citation concerns the draft. It never verifies a proposed rewrite.
+    const records=new Map();
+    for(const claim of review.factCheck.claims) {
+      if(!claim.evidence || start>=claim.end || end<=claim.start)continue;
+      const source=claim.evidence;
+      records.set(JSON.stringify([source.name,source.start,source.end]),
+        {name:source.name,paragraph:source.paragraph,quote:source.quote});
+    }
+    return {kind,paragraph,quote,direction,reason,replacement,beforeParagraph,records:[...records.values()]};
+  });
+  return advice;
+}
 function claimTypes(claims) {
-  return claims.map(c=>[c.kind,c.proposal?.kind??null,c.evidence?.start??null,c.evidence?.end??null])
+  // Offsets belong to one named record. The same words can occur in two records.
+  return claims.map(c=>[c.kind,c.proposal?.kind??null,c.evidence?.name??null,c.evidence?.start??null,c.evidence?.end??null])
     .map(verdict=>JSON.stringify(verdict)).sort();
 }
 function claimPairs(left,right) {
@@ -71,6 +105,7 @@ export async function calibrateRuns(left,right) {
       for(const axis of axes){report.axes[axis.id].missing++;report.axes[axis.id].points.missing++;}
       report.articles.push(article);continue;
     }
+    article.advice={question:l.question??null,left:adviceFor(l),right:adviceFor(r)};
     article.axes={};
     article.scorecards={left:pointScorecard(l.review.profile),right:pointScorecard(r.review.profile)};
     for(const axis of axes) {

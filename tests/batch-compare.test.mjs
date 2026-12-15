@@ -298,6 +298,87 @@ test("live requests send only the article and separate reviewer fingerprint; quo
   assert.equal(calls[1].options.redirect,"error");
   assert.deepEqual(Object.keys(JSON.parse(calls[1].options.body)).sort(),["draftId","draft","genre","assignment","source"].sort());
 });
+async function pairedExample() {
+  const row=demoCases()[0];
+  const review=await workedJudge(row,{pointScores:true});
+  const left={id:"a",seed:"seed",spec:{...local,mode:"self-hosted"},
+    rows:[{...row,writer:"anonymous-generator",status:"complete",review}]};
+  const right=structuredClone(left);
+  right.id="b";
+  return {left,right};
+}
+
+test("a comparison shows the edits and answers behind identical scores without exporting the full story",async()=>{
+  const {left,right}=await pairedExample();
+  const [a]=left.rows,[b]=right.rows;
+  const first=a.review.editing.suggestions[0];
+  const question="Which words should change?";
+  const {paragraph,quote,start,end}=first;
+  a.question=b.question=question;
+  a.review.writerAnswer={question,kind:"source",text:"Count entries, <not people>.",passage:{paragraph,quote,start,end},
+    evidence:a.review.factCheck.claims.find(c=>c.evidence).evidence};
+  b.review.writerAnswer={question,kind:"unavailable",text:"No grounded answer was returned."};
+  const cited=b.review.factCheck.claims.find(c=>c.evidence);
+  b.review.editing.suggestions=[{...first,kind:"keep",direction:"Keep the lead.",reason:"It is concise."},
+    {...cited,kind:"report",direction:"Check with the desk."}];
+  const {report}=await calibrateRuns(left,right);
+  const artifact=JSON.stringify(report);
+  const html=await calibrationHtml(report);
+  assert.equal(report.axes.clarity.same,1);
+  assert.ok(html.includes(first.direction) && html.includes(first.replacement));
+  const cardFor=direction=>html.slice(html.indexOf(direction),html.indexOf("</div>",html.indexOf(direction)));
+  assert.doesNotMatch(cardFor(first.direction),/Record cited for the draft/);
+  const actionCard=cardFor("Check with the desk.");
+  assert.ok(actionCard.includes("Record cited for the draft"));
+  assert.ok(actionCard.includes(cited.evidence.name));
+  assert.ok(actionCard.includes(cited.evidence.quote));
+  assert.match(html,/Move paragraph 5 before paragraph 3/);
+  assert.match(html,/Keep the lead\./);
+  assert.match(html,/Check with the desk\./);
+  assert.ok(html.includes(question));
+  assert.match(html,/Count entries, &lt;not people&gt;\./);
+  assert.match(html,/No grounded answer was returned/);
+  for(const output of [artifact,html]) {
+    assert.doesNotMatch(output,/anonymous-generator|library-before|sourceText|destinationText/);
+  }
+  assert.doesNotMatch(html,/<not people>/);
+  assert.ok(!artifact.includes(a.review.editing.suggestions[2].destinationText));
+  assert.ok(!artifact.includes(a.source.text));
+  assert.equal(report.articles[0].advice.right.suggestions[0].replacement,undefined);
+});
+
+test("a source match at the same offsets in a different record is a change in evidence",async()=>{
+  const {left,right}=await pairedExample();
+  for (const [index,run] of [left,right].entries()) {
+    const [row]=run.rows;
+    row.sources=[row.source,{name:"Second <log>",text:row.source.text+" Additional observations."}];
+    delete row.source;
+    const claim=row.review.factCheck.claims.find(c=>c.evidence);
+    claim.evidence.name=row.sources[index].name;
+    row.review.factCheck.claims=[claim];
+  }
+  const {report}=await calibrateRuns(left,right);
+  assert.equal(report.facts.changed,1);
+  assert.equal(report.facts.same,0);
+  assert.match(await calibrationHtml(report),/Second &lt;log&gt;/);
+  right.rows[0].review.factCheck.claims[0].evidence.name=left.rows[0].sources[0].name;
+  assert.equal((await calibrateRuns(left,right)).report.facts.same,1);
+});
+
+test("missing edit data stays distinct from a review offering no edits and stale suggestions are rejected",async()=>{
+  const {left,right}=await pairedExample();
+  delete left.rows[0].review.editing;
+  const edits=right.rows[0].review.editing;
+  const original=edits.suggestions;
+  edits.suggestions=[];
+  const {report}=await calibrateRuns(left,right);
+  const html=await calibrationHtml(report);
+  assert.match(html,/No edit plan was recorded/);
+  assert.match(html,/The reviewer suggested no edits/);
+  edits.suggestions=[{...original[0],start:original[0].start+1}];
+  await assert.rejects(calibrateRuns(left,right),/suggestion/i);
+});
+
 test("cross-run calibration pairs only identical inputs, keeps generator identities blind, and counts missing readings",async()=>{
   const cases=demoCases(),leftRows=await Promise.all(cases.map(async row=>({...row,writer:"secret-writer-name",status:"complete",review:await workedJudge(row)})));
   const rightRows=structuredClone(leftRows);
@@ -368,6 +449,7 @@ test("blind exports keep point movement inside one rating band and leave human m
 
   const first=rows[0],repeat=structuredClone(first);
   repeat.review.profile.find(axis=>axis.id==="reader-value").points=84;
+  repeat.review.editing.mean=pointScorecard(repeat.review.profile).mean;
   const snapshot=(id,row)=>({id,seed:"example",spec:{...local,mode:"self-hosted"},rows:[row]});
   const {report}=await calibrateRuns(snapshot("first",first),snapshot("second",repeat));
   const quality=report.articles[0].axes["reader-value"];
