@@ -64,6 +64,15 @@ jobs:
           npm ci --ignore-scripts --no-audit --no-fund
           npx --no-install playwright-core install --with-deps --only-shell chromium
           npm test
+      - name: Open the packaged self-hosted editor in Chromium
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
+        run: |
+          docker build -t story-review-test .
+          container=$(docker run --rm -d -p 127.0.0.1::8080 -e STORY_REVIEW_HOST_ACCESS=private -e STORY_REVIEW_REVIEW_KEY=unused-fixture story-review-test)
+          trap 'docker stop "$container"' EXIT
+          export STORY_REVIEW_CONTAINER_URL="http://$(docker port "$container" 8080/tcp)"
+          curl --fail --retry 10 --retry-connrefused --retry-delay 1 "$STORY_REVIEW_CONTAINER_URL/healthz"
+          node --test tests/browser/container.mjs
       - name: Reporter editing session in mobile WebKit
         if: matrix.os == 'macos-latest' && matrix.python == '3.12'
         working-directory: tests/browser

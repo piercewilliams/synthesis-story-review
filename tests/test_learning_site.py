@@ -1,6 +1,6 @@
 """Check the informational site's links against what both installations ship."""
 import hashlib
-import shlex
+import subprocess
 import json
 import re
 import tempfile
@@ -155,11 +155,11 @@ class LearningSiteTest(unittest.TestCase):
                 matches = [rule for rule in build_context if fnmatchcase(name, rule.lstrip("!"))]
                 return name in container_files and (not matches or matches[-1].startswith("!"))
 
-            container_files = set()
-            for line in (ROOT / "Dockerfile").read_text().splitlines():
-                words = shlex.split(line)
-                if words[:1] == ["COPY"] and words[-1] == "./":
-                    container_files.update(words[1:-1])
+            staged = out / "editor"
+            subprocess.run(["node", str(ROOT / "hosting/stage-editor.mjs"), str(staged)], check=True)
+            container_files = {p.relative_to(staged).as_posix() for p in staged.rglob("*") if p.is_file()}
+            for file in container_files:
+                self.assertTrue((public / file).is_file(), file + " must also ship on Pages")
             for name, page in pages.items():
                 for href in page.links:
                     url = urlsplit(href)
