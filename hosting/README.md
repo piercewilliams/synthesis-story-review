@@ -16,6 +16,27 @@ Operators can read daily totals with `SELECT scope, day, used FROM review_quota 
 
 Restrict the private instances to the intended audiences, set billing alerts and monitor readiness. Verify an unauthorized visitor is denied and an authorized reporter can finish a review using publishable text before distributing an address. Keep newsroom-specific plugins and employee drafts in the newsroom’s own environment.
 
+### Offer a choice of reviewers
+
+On a private Node installation, a writer can start with the draft and see the provider and model beside **Review my draft**. To choose a different reviewer, select **Change reviewer** or open **Review options**. The draft and reporting stay in place. Only the selected reviewer runs when the writer submits. A new tab starts with the site's default.
+
+Keep the default provider, model and key described above. To offer more models, set `STORY_REVIEW_ALTERNATE_REVIEWERS` to a JSON array of additional [catalog entries](../model-api.mjs). For example, a site with an OpenAI default could offer these alternatives.
+
+```json
+[
+  {"provider":"anthropic","model":"claude-sonnet-5-5"},
+  {"provider":"google","model":"gemini-4-carbon"}
+]
+```
+
+Store each additional provider's credential in the server's secret manager as `STORY_REVIEW_ANTHROPIC_KEY`, `STORY_REVIEW_GOOGLE_KEY` or `STORY_REVIEW_OPENAI_KEY`. Another model from the default provider uses `STORY_REVIEW_REVIEW_KEY`. Keep credentials and URLs out of the array. Duplicate entries, unknown models and missing keys prevent startup. Omit the setting or supply `[]` to offer one reviewer.
+
+All choices share this installation's access checks and daily allowance. The server checks publisher permission for the selected provider and model before reserving a review. The result and any save receipt identify that model. Machine requests still use the default reviewer. Public Pages and the local ChatGPT editor do not use this setting.
+
+**For gateway operators.** Serve the editor at the root. Forward `GET /api/review` and `POST /api/review` through the same authenticated gateway. A site with a choice returns a `reviewerRoutes` array of `{id, provider, model, label}` entries, default first. Allow `POST /api/review/<id>` for those entries, preserving the publisher receipt. The ID names one fixed provider and model. Keep it stable and never reuse it for a different destination. Return HTTP 409 with code `reviewer_unavailable` for a withdrawn ID. Never redirect a draft or substitute the default when a reviewer is unavailable.
+
+Before inviting writers, open the running image and paste a fictional story. Confirm the word count changes, the reviewer appears and the worked example loads. The health endpoint alone checks service readiness. The [container browser test](../tests/browser/container.mjs) exercises the unbranded image without a paid submission.
+
 ## Migrate installation settings
 
 New installations use `STORY_REVIEW_` followed by the setting's existing suffix. For example, use `STORY_REVIEW_AUTH_MODE` for sign-in, `STORY_REVIEW_API_TOKEN` for machine access, `STORY_REVIEW_DAILY_LIMIT` for the daily allowance and `STORY_REVIEW_REVIEW_KEY` for the funded reviewer. Standard names such as `PORT` and `TURNSTILE_SECRET_KEY` keep their spelling.

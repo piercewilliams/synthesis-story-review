@@ -42,6 +42,48 @@ let reportingIntake;
 let comparisonDraftId;
 let chat, localAccount;
 const reviewUrl = new URL("api/review", import.meta.url);
+let reviewerRoute = null;
+const routePauses = new Map();
+const reviewerChanged = "That reviewer is no longer available. Check the reviewer shown beside your draft before trying again.";
+
+function sameRoute(a,b) {
+  return a?.id === b?.id && a?.provider === b?.provider && a?.model === b?.model;
+}
+
+function selectRoute(route) {
+  if (sameRoute(route,reviewerRoute)) return;
+  if (reviewerRoute) routePauses.set(reviewerRoute.id,fundingPausedUntil);
+  reviewerRoute = route;
+  fundingPausedUntil = routePauses.get(route?.id) || 0;
+}
+
+function installationChoices(config) {
+  const routes = config.installation === "self-hosted" ? config.reviewerRoutes : null;
+  const select = $("installation-reviewer");
+  if (routes == null) {
+    selectRoute(null);
+    select.replaceChildren();
+    return;
+  }
+  // The server names the choices. No installation may supply a destination URL.
+  if (!Array.isArray(routes) || routes.length < 2 || routes.some(r =>
+    !r || typeof r.id !== "string" || !/^[a-z0-9][a-z0-9._-]{0,127}$/i.test(r.id) ||
+    [r.label,r.provider,r.model].some(value => typeof value !== "string" || !value.trim())) ||
+    new Set(routes.map(r=>r.id)).size !== routes.length ||
+    routes[0].provider !== config.reviewer?.provider || routes[0].model !== config.reviewer.model) {
+    throw new Error("The installation could not confirm its reviewers.");
+  }
+  selectRoute(routes.find(row=>sameRoute(row,reviewerRoute)) || routes[0]);
+  if (JSON.stringify(routes) === JSON.stringify(sponsor?.reviewerRoutes) && select.options.length) return;
+  select.replaceChildren(...routes.map(({label,model,id},i) =>
+    new Option(label + " · " + model + (i === 0 ? " (default)" : ""),id)));
+  select.value = reviewerRoute.id;
+}
+
+function installationConfig() {
+  return reviewerRoute ? {...sponsor,provider:reviewerRoute.label,reviewer:reviewerRoute} : sponsor;
+}
+
 async function refreshSponsor() {
   if (sponsorRead) return sponsorRead;
   sponsorRead = (async () => {
@@ -50,13 +92,16 @@ async function refreshSponsor() {
       if (!response.ok) throw new Error("Hosted review is unavailable.");
       const config = await response.json();
       if (typeof config.provider !== "string" || !Number.isSafeInteger(config.maxCharacters)) throw new Error("Invalid review configuration.");
-      if (sponsor && sponsor.provider !== config.provider) fundingPausedUntil = 0;
+      const previous = reviewerRoute;
+      installationChoices(config);
+      if (previous && !sameRoute(previous,reviewerRoute) && currentTier === "hosted" && !activeRun) setStatus(reviewerChanged,true);
+      if (!reviewerRoute && sponsor && sponsor.provider !== config.provider) fundingPausedUntil = 0;
       const pause = Date.parse(config.fundingPausedUntil);
       if (pause > Date.now()) fundingPausedUntil = Math.max(fundingPausedUntil,pause);
       sponsor = config;
       return config;
     } catch (error) {
-      if (!sponsor) throw error;
+      if (!sponsor || reviewerRoute) throw error;
       sponsor = {...sponsor, allowance:undefined, history:undefined};
       return sponsor;
     } finally {
@@ -72,7 +117,8 @@ async function refreshSponsor() {
         savedNav.append(saved);
       }
       localAccount?.update(sponsor);
-      if(sponsor?.installation === "personal-chatgpt") $("included-review-label").textContent = "Use my connected ChatGPT plan";
+      $("included-review-label").textContent = sponsor?.installation === "personal-chatgpt" ? "Use my connected ChatGPT plan"
+        : sponsor?.installation === "self-hosted" ? "Use the installation reviewer" : "Free hosted review";
       updateReviewRoute();
       articleIntake?.syncInstallation();
       renderAllowance();
@@ -208,6 +254,19 @@ function init() {
   setupProviderSelect();
   setupModelSelect();
   setupKeyPersistence();
+  $("change-reviewer").addEventListener("click", () => {
+    el.settings.open = true;
+    $("installation-reviewer").focus();
+  });
+  $("installation-reviewer").addEventListener("change", event => {
+    const route = sponsor?.reviewerRoutes?.find(item=>item.id === event.target.value);
+    if (!route || !reviewerRoute || sameRoute(route,reviewerRoute)) return;
+    if (activeRun) abandonReview();
+    selectRoute(route);
+    articleIntake.syncInstallation();
+    renderAllowance();
+    scheduleAllowanceRead();
+  });
   setupAllowance();
   $("article-genre").addEventListener("change", abandonReview);
   for (const field of [$("reader-assignment"), $("writer-question")]) {
@@ -228,7 +287,7 @@ function init() {
   });
   articleIntake = setupArticleIntake({draft:el.content,submit:el.analyzeButton,status:setStatus,
     reporting:reportingIntake,
-    configuration:() => sponsor,usingHosted:() => currentTier === "hosted",
+    configuration:installationConfig,usingHosted:() => currentTier === "hosted",
     chooseHosted:() => document.querySelector('input[name="tier"][value="hosted"]').click(),
     onSourceChange:updateSourceControls,clearReview:abandonReview,fetchPreview:async (url,signal) => {
     const config = sponsor || await refreshSponsor().catch(() => null);
@@ -379,9 +438,13 @@ function updateReviewAudience() {
 
 function updateReviewRoute() {
   updateReviewAudience();
+  const canChoose = currentTier === "hosted" && !!reviewerRoute;
+  $("installation-choice").hidden = $("change-reviewer").hidden = !canChoose;
+  const config = installationConfig();
+  const recipient = config && config.provider + (config.reviewer?.model ? " (" + config.reviewer.model + ")" : "");
   if (articleIntake?.publisher) {
     el.route.textContent = currentTier === "hosted"
-      ? "Review sends this edition, your edits, question, audience note and attached reporting to " + (sponsor?.provider || "the installation reviewer") + " if the publisher permits it."
+      ? "Review sends this edition, your edits, question, audience note and attached reporting to " + (recipient || "the installation reviewer") + " if the publisher permits it."
       : "This edition requires the installation reviewer. Choose Use installation reviewer in the publisher preview.";
     return;
   }
@@ -397,7 +460,7 @@ function updateReviewRoute() {
   const provider = browserProviders[el.provider.value];
   if (!provider) return;
   el.route.textContent = currentTier === "hosted"
-    ? (sponsor ? "This site sends your draft, your question, any audience note and attached reporting to " + sponsor.provider + (sponsor.reviewer?.model ? " (" + sponsor.reviewer.model + ")" : "") + ". No personal API key required." : "This site hasn’t yet confirmed which reviewer will receive your draft and attached reporting.")
+    ? (sponsor ? "This site sends your draft, your question, any audience note and attached reporting to " + recipient + ". No personal API key required." : "This site hasn’t yet confirmed which reviewer will receive your draft and attached reporting.")
     : `Your browser sends your draft, your question, any audience note and attached reporting directly to ${provider.name} with your own key. Your selected model is ${el.model.value || provider.defaultModel}.`;
 }
 
@@ -652,6 +715,7 @@ async function runAnalysis(kind) {
   }
 
   const tier = currentTier;
+  const requestedRoute = reviewerRoute;
   const personal = tier === "hosted" && sponsor?.installation === "personal-chatgpt";
   if(personal && (!sponsor.account?.sharing || !$("chatgpt-model").value)) {
     if (sponsor.account?.sharing) {
@@ -721,6 +785,7 @@ async function runAnalysis(kind) {
       if (!publisher && tier === "byok") return analyze(request);
       const config = await refreshSponsor();
       run.signal.throwIfAborted();
+      if (!sameRoute(requestedRoute,reviewerRoute)) throw Object.assign(new Error(reviewerChanged),{code:"reviewer_unavailable"});
       if (publisher && (articleIntake.publisher !== publisher || tier !== "hosted" || articleIntake.reviewRestriction())) {
         throw Object.assign(new Error("The installation cannot review this edition."),{code:"publisher_reviewer_denied"});
       }
@@ -752,7 +817,9 @@ async function runAnalysis(kind) {
       const headers = {"Content-Type":"application/json","X-Turnstile-Token":token};
       if (personal) headers["X-Story-Review-Model"]=$("chatgpt-model").value;
       if (publisher) headers["X-SlopCheck-Article-Source"] = publisher.receipt;
-      const response = await fetch(reviewUrl,{method:"POST",signal:run.signal,headers,body:JSON.stringify(input)});
+      const target = requestedRoute ? new URL("api/review/" + requestedRoute.id, import.meta.url) : reviewUrl;
+      const response = await fetch(target,{method:"POST",signal:run.signal,headers,body:JSON.stringify(input),
+        ...(requestedRoute ? {redirect:"error"} : {})});
       if (!response.ok) {
         const failure = new Error("The sponsored review could not finish.");
         failure.status = response.status;
@@ -764,6 +831,9 @@ async function runAnalysis(kind) {
       }
       const answer = await response.json();
       reviewer = answer.reviewer || null;
+      if (requestedRoute && (reviewer?.provider !== requestedRoute.provider || reviewer?.model !== requestedRoute.model)) {
+        throw Object.assign(new Error("Unexpected reviewer."),{code:"reviewer_mismatch"});
+      }
       if (!publisher && config.installation === "self-hosted" && config.history?.enabled === true) {
         if (typeof answer.saveReceipt === "string" || (config.history.mode === "standalone" && reportingRecords(input).length)) {
           privateCopy = {receipt:answer.saveReceipt, input, text:answer.text, settings:config.history};
@@ -868,6 +938,8 @@ async function runAnalysis(kind) {
     if (kind === "writing") {
       if (publisher && articleIntake.refusePublisherReview(error.code)) return;
       let notice = "The service couldn’t complete the reading. Try again in a moment.";
+      if (error.code === "reviewer_unavailable") notice = reviewerChanged;
+      if (error.code === "reviewer_mismatch") notice = "The service named a different reviewer in its response. Check with your site operator before sending another draft.";
       if (tier === "hosted" && error.code === "sponsor_funding_paused") {
         const reported = Date.parse(error.fundingPausedUntil);
         fundingPausedUntil = reported > Date.now() ? reported : Date.now() + 300000;

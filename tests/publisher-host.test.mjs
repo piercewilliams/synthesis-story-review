@@ -29,9 +29,9 @@ async function jsonBody(req) {
   return JSON.parse(Buffer.concat(chunks).toString());
 }
 
-async function startEditor(t, env) {
+async function startEditor(t, env, preload = []) {
   const entry = fileURLToPath(new URL("../hosting/server.mjs",import.meta.url));
-  const app = spawn(process.execPath,[entry],{env:{PATH:process.env.PATH,PORT:"0",...env},stdio:["ignore","pipe","pipe"]});
+  const app = spawn(process.execPath,[...preload,entry],{env:{PATH:process.env.PATH,PORT:"0",...env},stdio:["ignore","pipe","pipe"]});
   t.after(async () => {
     if (app.exitCode === null && !app.signalCode) {
       const exited = once(app,"exit");
@@ -51,6 +51,39 @@ async function startEditor(t, env) {
     app.once("exit",()=>{ clearTimeout(timer); reject(new Error("The test editor exited. "+errors)); });
   });
 }
+
+const primary = {provider:"openai",model:"gpt-6.2-sol"};
+const secondary = {provider:"anthropic",model:"claude-sonnet-5-5"};
+const funded = {
+  STORY_REVIEW_HOST_ACCESS:"private", STORY_REVIEW_REVIEW_KEY:"fixture-first",
+  STORY_REVIEW_REVIEW_MODEL:primary.model, STORY_REVIEW_ANTHROPIC_KEY:"fixture-second",
+  STORY_REVIEW_ALTERNATE_REVIEWERS:JSON.stringify([secondary]),
+};
+const fixture = ["--import", new URL("./funded-review-fixture.mjs",import.meta.url).href];
+
+test("funded reviewers use only installed routes and their own server credentials", async t => {
+  const base = await startEditor(t,funded,fixture);
+  const config = await (await fetch(base+"/api/review")).json();
+  assert.doesNotMatch(JSON.stringify(config),/fixture-(first|second)/);
+  assert.deepEqual(config.reviewer,primary);
+  assert.deepEqual(config.reviewerRoutes,[
+    {...primary, id:"openai.gpt-6.2-sol",label:"OpenAI"},
+    {...secondary, id:"anthropic.claude-sonnet-5-5",label:"Anthropic"},
+  ]);
+  const post = path => fetch(base+"/api/review"+path,{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify(libraryStory.input)});
+  for (const [path, expected] of [["",primary],["/"+config.reviewerRoutes[0].id,primary],["/"+config.reviewerRoutes[1].id,secondary]]) {
+    const response = await post(path);
+    assert.equal(response.status,200);
+    const {text,reviewer} = await response.json();
+    assert.equal(reviewer.provider,expected.provider);
+    assert.equal(reviewer.model,expected.model);
+    assert.equal((await readArticle(libraryStory.input,()=>text)).profile.length,5);
+  }
+  const unknown = await post("/unlisted");
+  assert.equal(unknown.status,409);
+  assert.equal((await unknown.json()).code,"reviewer_unavailable");
+});
 
 test("the installed editor previews an edition over trusted TLS and rechecks it before sending the reporter's edits", async t => {
   const dir = await mkdtemp(join(tmpdir(),"slopcheck-source-host-"));
@@ -143,4 +176,20 @@ test("the installed editor previews an edition over trusted TLS and rechecks it 
   assert.equal((await post("/api/review",input)).status,200);
   assert.equal(requests.length,beforePaste);
   assert.equal(prompts.at(-1).scope,undefined);
+
+  // A different installation funds two models. Only the alternate has permission.
+  const multi = await startEditor(t,{...funded,NODE_EXTRA_CA_CERTS:cert,STORY_REVIEW_ARTICLE_SOURCES:manifest,
+    STORY_REVIEW_ARTICLE_SOURCE_RECEIPT_SECRET:randomBytes(32).toString("base64url"),STORY_REVIEW_SOURCE_CALLER_TOKEN:credential},fixture);
+  answer = {...edition,rights:{reviewers:[secondary]}};
+  const send = (path,body,headers={}) => fetch(multi+path,{method:"POST",
+    headers:{"Content-Type":"application/json",...headers},body:JSON.stringify(body)});
+  const alternateCopy = await (await send("/api/import",{url})).json();
+  const proof = {"X-SlopCheck-Article-Source":alternateCopy.publisher.receipt};
+  assert.equal((await send("/api/review",input,proof)).status,403);
+  assert.deepEqual(requests.at(-1).reviewer, primary);
+  const selected = "/api/review/anthropic.claude-sonnet-5-5";
+  assert.equal((await send(selected,input,proof)).status,200);
+  assert.deepEqual(requests.at(-1).reviewer, secondary);
+  answer = {...edition,rights:{reviewers:[primary]}};
+  assert.equal((await (await send(selected,input,proof)).json()).code,"publisher_reviewer_denied");
 });

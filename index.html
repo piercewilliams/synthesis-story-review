@@ -116,7 +116,8 @@
         <a class="example-link" href="#source-name">Add reporting</a>
       </div>
       <p class="form-help" id="provider-disclosure">
-        <span id="review-route">Checking which service will receive your draft and attached reporting.</span><br>
+        <span id="review-route">Checking which service will receive your draft and attached reporting.</span>
+        <button type="button" class="link-button" id="change-reviewer" aria-controls="review-settings" hidden>Change reviewer</button><br>
         <span id="review-audience">The review opens in this tab.</span>
         <span id="review-policies">The provider and site host set their own rules for staff access and retention.</span>
         <a href="#draft-privacy">How your draft is handled</a>
@@ -190,6 +191,11 @@
         <label><input type="radio" name="tier" value="byok"> Use my own provider key</label>
         <label><input type="radio" name="tier" value="chat"> Use my own ChatGPT, Claude or Gemini chat</label>
       </fieldset>
+      <div class="form-row" id="installation-choice" hidden>
+        <label for="installation-reviewer">Installation reviewer</label>
+        <select id="installation-reviewer" aria-describedby="installation-reviewer-help"></select>
+        <p class="form-help" id="installation-reviewer-help">Your site provides these reviewers. Choosing one here leaves your draft in place. Select Review my draft when you’re ready to send it.</p>
+      </div>
       <div id="chat-choice" hidden>
         <label for="chat-app">Where will you read the story?</label>
         <select id="chat-app"><option value="chatgpt">ChatGPT</option><option value="claude">Claude</option><option value="gemini">Gemini</option></select>
