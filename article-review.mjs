@@ -189,22 +189,80 @@ export function articleRequest(input) {
   }), userContent:[draft, ...records.flatMap(record => [record.name,record.text]), ...(assignment ? [assignment] : []), ...(question ? [question] : [])].join("\n"), maxTokens:8192};
 }
 
-function answerForWriter(question, raw, draftLines, records) {
+// A model can acknowledge a missing tally in the citation while calling the
+// figure wrong in a different panel. Intervene only on the same draft words.
+function assertsCountVerdict(text) {
+  return /\b(?:number|count|figure|total) (?:is|was) (?:inaccurate|incorrect|false|wrong|correct|accurate)(?! (?:if|only|when|for|according|because))\b/iu.test(text) ||
+    /\b(?:record|register|source|evidence|tally|ledger|data) (?:explicitly |directly |clearly )?(?:contradicts|confirms|disproves|refutes)(?: (?:this|that|the) (?:number|count|figure|total|claim))?(?=[.!?,]|$)/iu.test(text);
+}
+
+function mentionsName(words, name) {
+  const at = words.indexOf(name);
+  return at >= 0 && !/[\p{L}\p{N}-]$/u.test(words.slice(0,at)) &&
+    !/^[\p{L}\p{N}-]/u.test(words.slice(at+name.length));
+}
+
+// A quote has a speaker and may also have a reporting credit. Use only
+// names already printed in the draft, corroborated by one named record.
+function reportingCredit(draft,records) {
+  if (records.length !== 1) return;
+  const credits = [...draft.matchAll(/\btold (?:the )?(\p{Lu}[\p{L}-]*(?: \p{Lu}[\p{L}-]*){0,4})[’']s (\p{Lu}[\p{L}’'-]*(?: \p{Lu}[\p{L}’'-]*){1,3})(?=[.,!?]|$)/gmu)];
+  if (credits.length !== 1) return;
+  const [words,short,reporter] = credits[0];
+  const heading = records[0].text.split(/[.\r\n]/u,1)[0].trim();
+  const byline = reporter + ", ";
+  if (!heading.startsWith(byline)) return;
+  const outlet = heading.slice(byline.length);
+  if (outlet.length > 100 || reporter.length > 100 || !(outlet === short || outlet.endsWith(" " + short))) return;
+  if (outlet !== short && !mentionsName(draft,outlet + " reported")) return;
+  return {reporter,outlet,short,start:credits[0].index,end:credits[0].index+words.length,
+    advice:"Keep the reporting credit to " + reporter + " (" + outlet + ")."};
+}
+
+function removesCredit(draft,edit,credit) {
+  if (!credit || edit.kind !== "replace" || edit.start >= credit.end || credit.start >= edit.end) return false;
+  // Test the edited attribution itself. A mention elsewhere cannot stand in for it.
+  const words = draft.slice(Math.min(credit.start,edit.start),edit.start) + edit.replacement +
+    draft.slice(edit.end,Math.max(credit.end,edit.end));
+  return !mentionsName(words,credit.reporter) || !mentionsName(words,credit.short);
+}
+
+function keepReportingCredit(answer,credit) {
+  if (!credit || !["editorial","source"].includes(answer.kind) ||
+      !/\b(?:whose reporting|who(?:m)? (?:should (?:I|we) credit|reported)|reporting credit)\b/iu.test(answer.question)) return;
+  const {reporter,outlet,advice}=credit;
+  const namesOutlet = mentionsName(answer.text,outlet);
+  if (mentionsName(answer.text,reporter) && namesOutlet) return;
+  const expanded = answer.text + " " + (namesOutlet ? "Credit " + reporter + " by name, too." : advice);
+  if (expanded.length <= 1200) answer.text = expanded;
+}
+
+function answerForWriter(question, raw, draftLines, records, facts) {
   const passage = locate(draftLines,raw?.passage);
   if (!passage || !["editorial","source","needs-reporting"].includes(raw.kind) ||
       !countWords(raw.text) || raw.text.length > 1200) {
     return {question,kind:"unavailable",text:"The reviewer couldn’t tie an answer to a passage in this draft."};
   }
   const draftPassage = {...passage,paragraph:raw.passage.paragraph};
+  const limit = facts.find(note => note.countLimit && note.start === passage.start && note.end === passage.end);
   const result = {question,kind:raw.kind,text:raw.text.trim(),passage:draftPassage};
-  if (raw.evidence == null && raw.kind !== "source") return result;
-  const record = citationRecord(records,raw.evidence);
-  const match = record && locate(paragraphs(record.text),raw.evidence);
+  const correctCount = limit && assertsCountVerdict(raw.text) && (raw.evidence == null
+    ? raw.kind === "editorial"
+    : citationRecord(records,raw.evidence)?.name === limit.evidence.name &&
+      raw.evidence.paragraph === limit.evidence.paragraph && raw.evidence.quote === limit.evidence.quote);
+  const citation = correctCount ? limit.evidence : raw.evidence;
+  if (citation == null && raw.kind !== "source") return result;
+  const record = citationRecord(records,citation);
+  const match = record && locate(paragraphs(record.text),citation);
   if (!match) {
     return {question,kind:"unavailable",passage:draftPassage,
       text:"The reviewer couldn’t match its answer to the supplied reporting. This question is still open."};
   }
-  return {...result,evidence:{name:record.name,paragraph:raw.evidence.paragraph,...match}};
+  if (correctCount) {
+    result.kind = "needs-reporting";
+    result.text = "Describe what the record counts. " + limit.reason;
+  }
+  return {...result,evidence:{name:record.name,paragraph:citation.paragraph,...match}};
 }
 
 function readRating(value) {
@@ -222,6 +280,26 @@ function readRating(value) {
   return word.toLowerCase() === label ? word : undefined;
 }
 
+// A model sometimes starts a rating excerpt at the attribution after quoted
+// speech and capitalizes the first word. Recover only the unique original span.
+// Keep the dialogue, source evidence and all other citations strictly literal.
+function ratingPassage(lines, row) {
+  const exact = locate(lines, row);
+  if (exact) return exact;
+  const line = Number.isInteger(row?.paragraph) && lines[row.paragraph - 1];
+  const quote = row?.quote;
+  if (!line || typeof quote !== "string" || line.text.includes(quote) ||
+      !/^\p{Lu}\p{Ll}{2,}\s+\S+\s+\S+\s+\S/u.test(quote)) return null;
+  const [initial] = quote;
+  const lower = initial.toLowerCase();
+  if (lower === initial || lower.toUpperCase() !== initial) return null;
+  const original = locate(lines, {paragraph:row.paragraph, quote:lower + quote.slice(initial.length)});
+  if (!original) return null;
+  const before = line.text.slice(0, original.start - line.start);
+  if (!/[,?!…。，！？،]["”’»›]\s+$/u.test(before)) return null;
+  return original;
+}
+
 function anchoredProfile(raw, lines) {
   if (raw && typeof raw === "object" && !Array.isArray(raw)) {
     const entries = Object.entries(raw);
@@ -233,7 +311,7 @@ function anchoredProfile(raw, lines) {
   if (!Array.isArray(raw) || raw.length !== axes.length) throw new UnreadableReview("The five ratings are incomplete.");
   return axes.map(axis => {
     const row = raw.find(r => r?.id === axis.id);
-    const passage = locate(lines, row);
+    const passage = ratingPassage(lines, row);
     const rating = readRating(row?.rating);
     if (!passage || !rating || !countWords(row.reason)) {
       throw new UnreadableReview("A rating could not be matched to the draft.");
@@ -310,6 +388,10 @@ export async function readArticle(input, analyze) {
   for (const row of profile) {
     const fact = overlappingFact(row);
     if (fact && fact.kind !== "viewpoint") row.relatedFact = fact;
+    if (fact?.countLimit && row.start === fact.start && row.end === fact.end) {
+      if (assertsCountVerdict(row.reason)) row.reason = fact.reason;
+      if (assertsCountVerdict(row.nextStep)) row.nextStep = "Check the tally before stating this figure.";
+    }
   }
   const notes = craft.findings.filter(note => !note.kind && (note.category === "reader-context" || !overlappingFact(note)))
     .map(note => ({...note, original:note.quote, kind:"editorial", title:note.category === "reader-context" ? "Context the reader needs" : "Editorial note", decision:"open"}));
@@ -338,8 +420,21 @@ export async function readArticle(input, analyze) {
   if (factual.factCheckIncomplete) takeaway = "Your five writing ratings are ready. The fact check is incomplete.";
   else if (lead.relatedFact) takeaway = "Fact check has a note on this passage. “" + lead.quote + "”";
   const gameFacts = facts.filter(f => f.game);
-  const plan = editorialPlan(reply.plan, lines).filter(edit =>
-    !gameFacts.some(f => f.start < edit.end && f.end > edit.start));
+  const credit = checkReporting && reportingCredit(article.draft,records);
+  const plan = editorialPlan(reply.plan, lines).filter(edit => {
+    if (gameFacts.some(f => f.start < edit.end && f.end > edit.start)) return false;
+    const limit = facts.find(f => f.countLimit && edit.start === f.start && edit.end === f.end);
+    // Keep a useful edit, but never repeat a verdict the evidence cannot give.
+    if (limit && (assertsCountVerdict(edit.direction) || assertsCountVerdict(edit.replacement))) return false;
+    if (limit && assertsCountVerdict(edit.reason)) edit.reason = limit.reason;
+    if (removesCredit(article.draft,edit,credit)) {
+      edit.kind = "report";
+      edit.direction = "Check the speaker against your notes. " + credit.advice;
+      edit.reason = "The suggested wording would remove part of the reporting credit.";
+      delete edit.replacement;
+    }
+    return true;
+  });
   // A plan can name the actual reporting needed for the same words a craft
   // note flagged. Show that question when the reporter opens the passage.
   for (const edit of plan.filter(item => item.kind === "report")) {
@@ -372,8 +467,10 @@ export async function readArticle(input, analyze) {
     const scope = line && passageScope(line.text, article.coverage,item.quote);
     if (scope && item.reason !== ballotLimits) item.componentScope = scope;
   }
+  const writerAnswer = article.question && answerForWriter(article.question,reply.writerAnswer,lines,records,facts);
+  if (writerAnswer) keepReportingCredit(writerAnswer,credit);
   return {...factual, inputHash:await inputDigest(article), profile, facts, paragraphCount:lines.length,
-    ...(article.question ? {writerAnswer:answerForWriter(article.question,reply.writerAnswer,lines,records)} : {}),
+    ...(writerAnswer ? {writerAnswer} : {}),
     ...(article.coverage ? {coverage:article.coverage} : {}), ...(article.excerpt ? {excerpt:true} : {}),
     structure:anchoredStructure(reply.structure, lines),
     average:storyAverage(profile), plan:plan.slice(0,3),

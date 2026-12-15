@@ -83,10 +83,34 @@ const scheduleTime = new RegExp("\\b(?:(?:opens?|closes?|leaves?|departs?|arrive
   + "|\\b" + scheduleActivity + "\\s+(?:from|between)\\s+" + bareHour + "\\s+(?:to|until|and)\\s+" + bareHour + endOfHour
   + "|\\bfrom\\s+" + bareHour + "\\s+until\\s+" + bareHour + endOfHour, "iu");
 const scheduleTerms = /\b(?:hours of operation|business hours|open(?:s|ing)?|clos(?:e[sd]?|ing|ure)|all day|all night|around the clock|cancelled|canceled|suspended)\b|24\/7/iu;
-const amountWord = "a|an|half|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred";
+const integerWord = "one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred";
+const amountWord = "a|an|half|" + integerWord;
 const durationAmount = new RegExp("\\b(?:\\d+(?:[.,]\\d+)?|(?:" + amountWord + ")(?:[ -](?:" + amountWord + "))*)[ -]+(?:(?:extra|additional|more|fewer|working|business)[ -]+)?(?:seconds?|minutes?|hours?|days?|weeks?)\\b", "giu");
-const givesTime = text => clockTime.test(text) || scheduleTime.test(text.replace(durationAmount, "a duration"));
-const canCompareHours = text => givesTime(text) || (scheduleTerms.test(text) && text.search(durationAmount) < 0);
+// An opening hour may be recorded as the time a person unlocks a building.
+// Keep the action, place and hour together. A price can also be locked at six.
+const accessPlace = "(?:doors?|gates?|entrances?|exits?|offices?|rooms?|halls?|buildings?|shops?|windows?|stations?|libraries|library|cent(?:er|re)s?)";
+const lockAction = "(?:un)?lock(?:s|ed|ing)?";
+const accessEvent = "(?:" + lockAction + "(?:\\s+[\\p{L}’'-]+){0,5}\\s+" + accessPlace
+  + "|" + accessPlace + "\\s+(?:(?:is|are|was|were|will be)\\s+)?" + lockAction + ")";
+const accessTime = new RegExp("\\b" + accessEvent + "\\s+(?:at|by)\\s+" + bareHour
+  + "(?:" + endOfHour + "|(?=\\s+so\\b))"
+  + "|\\b(?:at|by)\\s+" + bareHour + ",\\s+(?:[\\p{L}’'-]+\\s+){0,5}" + accessEvent + "\\b", "iu");
+function givesTime(text) {
+  if (clockTime.test(text)) return true;
+  const schedule = text.replace(durationAmount, "a duration");
+  return scheduleTime.test(schedule) || accessTime.test(schedule);
+}
+function canCompareHours({quote, context}) {
+  // An excerpt can end midway through "at six locations" or "at sixteen".
+  // Check the same event in place, without borrowing a later sentence's hour.
+  const access = accessTime.exec(quote);
+  if (access && access.index + access[0].length === quote.trimEnd().length) {
+    const start = context.indexOf(quote) + access.index;
+    const original = accessTime.exec(context.slice(start));
+    return original?.index === 0 && original[0] === access[0];
+  }
+  return givesTime(quote) || (scheduleTerms.test(quote) && quote.search(durationAmount) < 0);
+}
 const timingAdvice = text => /^(?:please\s+|you (?:can|should|could|may)\s+)?(?:leave|depart|arrive|start|set (?:off|out)|plan to leave)\b/iu.test(text)
   && /\b(?:earl(?:y|ier)|later|before|ahead)\b/iu.test(text) && text.search(durationAmount) >= 0 && !givesTime(text);
 
@@ -408,6 +432,50 @@ const recordTitles = {
   advice: "Does the advice follow from the record?",
 };
 
+// An explicit gap in a tally is neither a confirmation nor a contrary count.
+// Check the whole source sentence, not an excerpt clipped before a qualifier.
+const leadingCount = new RegExp("^(?:\\d+(?:,\\d{3})*|(?:" + integerWord + ")(?:[- ](?:" + integerWord + ")){0,3})\\s+", "iu");
+const missingTally = /^the (?:number|count) of ([\p{L}-]+(?: [\p{L}-]+){0,3}) (?:is|was|remains) (?:unknown|not recorded|not known|unavailable)\.?$/iu;
+function unknownCount(claim, evidence) {
+  const count = leadingCount.exec(claim);
+  if (!count || !evidence || /[?]|\b(?:would|could|might|if)\b/iu.test(claim)) return;
+  // An upper or lower bound may independently rule out the draft figure.
+  if (/\b(?:at (?:most|least)|(?:fewer|less|more) than|up to|maximum|minimum|only)\b/iu.test(evidence.context)) return;
+  const subject = claim.slice(count[0].length);
+  for (const {segment} of sentences(evidence.context)) {
+    const sentence = segment.trim();
+    const limit = missingTally.exec(sentence);
+    if (!limit || !evidence.quote.includes(sentence.replace(/\.$/u,""))) continue;
+    const unit = subject.slice(0,limit[1].length);
+    if (unit.toLowerCase() !== limit[1].toLowerCase() || !/^(?:\s|[,.!]|$)/u.test(subject.slice(unit.length))) continue;
+    return unit;
+  }
+}
+
+// A minimum period of continuity does not establish the last day of service.
+// Pair complete sentences about the same subject and adjacent weekdays only.
+const weekdays = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
+function hasFullSentence(context, text) {
+  for (const {segment} of sentences(context)) {
+    if (segment.trim().replace(/\.$/u,"") === text) return true;
+  }
+  return false;
+}
+function changeWindow(claim, draftLine, evidence) {
+  const through = /^The ([\p{L}-]+(?: [\p{L}-]+){0,4}) will (?:remain unchanged|stay the same) through (\w+)\.?$/u.exec(claim);
+  if (!through) return;
+  const day = weekdays.indexOf(through[2]);
+  if (day < 0) return;
+  const earliest = weekdays[(day+1)%7];
+  const citation = evidence.quote.replace(/\.$/u,"");
+  const subject = through[1];
+  if (!["No "+subject+" change will take effect before "+earliest,
+    "No "+subject+" changes will take effect before "+earliest,
+    "The "+subject+" will not change before "+earliest].includes(citation)) return;
+  if (!hasFullSentence(draftLine,claim.replace(/\.$/u,"")) || !hasFullSentence(evidence.context,citation)) return;
+  return {subject,through:through[2],earliest};
+}
+
 const allocationWords = /\b(?:money|budget(?:ed)?|fund(?:s|ed|ing)?|grant|appropriat(?:ed|ion)|allocat(?:ed|ion)|earmark(?:ed)?)\b/iu;
 const allocationUse = /^(?:(?:this|that)\s+(?:(?:money|funding|allocation|grant)\s+)?(?:covers|pays for|funds)|(?:these|those)\s+funds\s+(?:cover|pay for|fund))\s+/iu;
 
@@ -570,7 +638,8 @@ export function setSourceMatch(note, match) {
   } else {
     note.kind = "source-match";
     note.reason = note.game && note.evidence ? note.proposal?.reason ?? (note.game.name + " · " + note.game.field + ". Compare the two quoted values for this game.") :
-      independent ? (note.reportingQuestion ?? "Compare this part of your draft with the highlighted words. What does the record establish?") : "Compare the quoted record below with the subject, place, date and unit in your draft.";
+      note.changeWindow ? "Does this line refer to the same " + note.changeWindow.subject + "? " + note.proposal.reason :
+      independent ? (note.reportingQuestion ?? "Compare this part of your draft with the highlighted words. What does the record establish?") : "Compare your draft with the highlighted record. For quoted words, check who said them. For a factual claim, check the subject, place, date and unit.";
   }
   note.title = recordTitles[note.kind];
 }
@@ -682,7 +751,13 @@ export async function recordFindings(draft, record, reply, draftLines = paragrap
         }
       }
       const inferredTiming = timingAdvice(passage.quote);
-      if (raw.kind !== "advice" && promisesOnlyConsideration(passage.quote, evidence)) {
+      const unit = (raw.kind === "supported" || raw.kind === "contradicted") && unknownCount(passage.quote,evidence);
+      if (unit) {
+        note.kind = "unconfirmed";
+        note.countLimit = true;
+        note.reason = "The record leaves the number of " + unit + " open. Can you verify that figure with a separate tally?";
+        note.evidence = evidence;
+      } else if (raw.kind !== "advice" && promisesOnlyConsideration(passage.quote, evidence)) {
         note.kind = "unconfirmed";
         note.reason = "The cited passage promises consideration. What establishes that a decision will be made by then?";
         note.evidence = evidence;
@@ -699,7 +774,7 @@ export async function recordFindings(draft, record, reply, draftLines = paragrap
       } else if (inferredTiming && cited.quote.search(durationAmount) < 0) {
         note.kind = "unconfirmed";
         note.reason = "Which part of the record gives the extra time behind this advice?";
-      } else if (givesTime(passage.quote) && !canCompareHours(cited.quote)) {
+      } else if (givesTime(passage.quote) && !canCompareHours(evidence)) {
         note.kind = "unconfirmed";
         note.reason = "The cited words do not establish a time. Which part of the record gives the hours?";
       } else if (raw.kind === "advice" || (raw.kind === "supported" && inferredTiming)) {
@@ -708,6 +783,12 @@ export async function recordFindings(draft, record, reply, draftLines = paragrap
       } else {
         note.evidence = evidence;
         note.proposal = { kind: raw.kind, reason: note.reason };
+        const window = raw.kind === "supported" && changeWindow(passage.quote,draftLines[raw.paragraph-1].text,evidence);
+        if (window) {
+          note.changeWindow = window;
+          note.proposal.reason = "The wording “through " + window.through + "” fits. " + window.earliest
+            + " is the earliest the " + window.subject + " could change, if it changes at all.";
+        }
         setSourceMatch(note, "pending");
       }
     }
