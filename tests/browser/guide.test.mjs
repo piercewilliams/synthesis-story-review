@@ -163,8 +163,10 @@ test("a first read shows change, keep and open reporting before a reporter choos
 });
 
 test("a reporter can confirm trial staffing while the attendance and future decision stay open", async t => {
-  const {browser, url} = await openSite(t);
-  const page = await browser.newPage();
+  const phone = process.env.STORY_REVIEW_TEST_BROWSER === "webkit";
+  const {browser, url} = await openSite(t, {}, phone ? webkit : chromium);
+  const page = await browser.newPage(phone ? devices["iPhone 13"] : {viewport:{width:1440,height:900}});
+  page.setDefaultTimeout(6000);
   const {input, reply} = libraryTrial;
   const funding = "Money for a second staff member on those six evenings is approved.";
   const consideration = "At the end of the trial the board will consider whether to fund a second evening each week.";
@@ -174,20 +176,45 @@ test("a reporter can confirm trial staffing while the attendance and future deci
     {paragraph:2, quote:"At the end of the trial the board will decide whether to pay for a second evening every week.", kind:"supported",
       reason:"The board will consider the extra evening.", evidence:{paragraph:2,quote:consideration}},
   ];
+  const profile = reply.profile.map(row => {
+    if (row.id === "specificity") return {...row,paragraph:6,quote:facts[1].quote,
+      reason:"Readers can see what the second staff member does.",nextStep:"Keep the staffing detail."};
+    if (row.id === "clarity") return {...row,paragraph:2,quote:facts[2].quote,
+      reason:"The board has promised to consider the extra evening.",nextStep:"Check the decision date."};
+    return row;
+  });
   await page.route("**/api/review", route => route.request().method() === "POST"
-    ? route.fulfill({json:{text:JSON.stringify({...reply, facts})}}) : route.continue());
+    ? route.fulfill({json:{text:JSON.stringify({...reply, facts, profile})}}) : route.continue());
   await page.goto(url);
   await page.getByRole("textbox",{name:"Your draft",exact:true}).fill(input.draft);
   await page.getByLabel("Name of the record").fill(input.source.name);
   await page.getByLabel("Passage from the record").fill(input.source.text);
   await page.getByRole("button",{name:"Review my draft",exact:true}).click();
   const panel = page.locator(".fact-panel");
-  await panel.locator(":scope > summary").click();
+  const rating = page.getByRole("region",{name:"Passage behind the rating"});
+  await rating.waitFor();
+  const excerpt = rating.getByRole("group",{name:"Reporting for this passage"});
+  assert.ok(await excerpt.isVisible(), "the first rating shows the source without opening Fact check");
+  assert.ok((await excerpt.innerText()).includes(input.source.name));
+  assert.equal(await excerpt.locator("blockquote").innerText(),consideration);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  if (process.env.STORY_REVIEW_TEST_SCREENSHOTS) await rating.screenshot({
+    path:join(process.env.STORY_REVIEW_TEST_SCREENSHOTS,phone ? "rating-phone.png" : "rating-desktop.png")
+  });
+  await page.locator(".quality-row[data-axis=engagement]").click();
+  assert.equal(await excerpt.count(),0);
+  await page.locator(".quality-row[data-axis=specificity]").click();
+  assert.equal(await excerpt.locator("blockquote").innerText(),funding);
+  await rating.getByRole("button",{name:"Review this claim in Fact check"}).click();
   const staffing = panel.getByRole("button",{name:/set aside money/});
-  await staffing.click();
   const card = page.locator(".writing-note:visible");
   const citation = card.locator(".note-passage").filter({hasText:input.source.name}).locator("mark");
   assert.equal(await citation.innerText(),funding);
+  await card.getByRole("button",{name:"Different or unclear"}).click();
+  assert.equal(await excerpt.locator("blockquote").count(),0);
+  assert.match(await excerpt.innerText(),/different or unclear/);
+  await card.getByRole("button",{name:"Reconsider source match"}).click();
+  assert.equal(await excerpt.locator("blockquote").innerText(),funding);
   await card.getByRole("button",{name:"This source applies"}).click();
   assert.match(await staffing.innerText(),/Supported/);
   assert.match(await panel.getByRole("button",{name:/twice as many people/}).innerText(),/Insufficient evidence/);

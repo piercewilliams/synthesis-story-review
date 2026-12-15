@@ -1,5 +1,5 @@
 import { genreGuides, ratingDecision, ratings } from "./article-review.mjs";
-import { currentFinding, paragraphs, locate } from "./writer-review.mjs";
+import { citationRecord, currentFinding, paragraphs, locate } from "./writer-review.mjs";
 import { findingNote, passageNote, showWritingNotes, sourceReason, markChangedWords } from "./writer-view.mjs";
 import {materialPanel} from "./material-view.mjs";
 import { DraftDecisions } from "./article-edits.mjs";
@@ -90,6 +90,31 @@ function findPassage(textarea, passage) {
   textarea.setSelectionRange(passage.start, passage.end);
 }
 
+// Show only the quoted words from the named record. A rating is never a
+// verdict about the claim, even when the same passage has a high score.
+function ratingSource(reading, row, draft) {
+  const fact = row.relatedFact;
+  const evidence = fact?.evidence;
+  if (!evidence) return;
+  const records = reading.sourceRecords ?? [{name:reading.sourceName, text:reading.recordText}];
+  const source = citationRecord(records, evidence);
+  if (!source?.text || !locate(paragraphs(source.text), evidence)) return;
+  const range = draft.range(row);
+  if (!range) return;
+  const panel = el("div", null, "quality-source");
+  panel.setAttribute("role", "group");
+  panel.setAttribute("aria-label", "Reporting for this passage");
+  if (range.changed || currentFinding(fact).kind === "needs-recheck") {
+    panel.append(el("p", "This passage changed. Check the new wording against your reporting."));
+  } else if (fact.sourceMatch === "uncertain") {
+    panel.append(el("p", "You marked this source as different or unclear. Check the claim against another record."));
+  } else {
+    panel.append(el("p", source.name + " · Paragraph " + evidence.paragraph),
+      el("blockquote", evidence.quote));
+  }
+  return panel;
+}
+
 function quality(reading, textarea, openPassage, onSelect, workflow) {
   const {profile, genre} = reading;
   const box = el("details", null, "review-profile review-section");
@@ -120,8 +145,15 @@ function quality(reading, textarea, openPassage, onSelect, workflow) {
   quote.append(mark);
   const reason = el("p", null, "quality-reason");
   const action = el("p", null, "quality-action");
+  const source = el("div");
   const controls = el("div", null, "quality-controls");
-  evidence.append(selected, question, quote, reason, action, controls);
+  evidence.append(selected, question, quote, source, reason, action, controls);
+
+  function refreshSource(row) {
+    const panel = ratingSource(reading, row, workflow.draft);
+    source.replaceChildren();
+    if (panel) source.append(panel);
+  }
 
   const buttons = new Map();
   const ratingNotes = new Map();
@@ -138,6 +170,7 @@ function quality(reading, textarea, openPassage, onSelect, workflow) {
     criterion.setAttribute("aria-label", row.question + " Read the " + row.label + " criterion in a new tab.");
     audienceMetrics.hidden = row.id !== "engagement";
     mark.textContent = row.quote;
+    refreshSource(row);
     reason.textContent = row.reason;
     const decision = ratingDecision(row);
     action.replaceChildren(el("strong", decision.label + ". "), document.createTextNode(decision.text));
@@ -198,7 +231,7 @@ function quality(reading, textarea, openPassage, onSelect, workflow) {
     .map(label => priorities.find(row => row.rating === label)).find(Boolean);
   select(first, true);
   box.append(intro, overview, purpose);
-  return box;
+  return {box, refreshSource};
 }
 
 export const factLabels={"fact-to-check":"Needs checking","source-match":"Check source match",supported:"Supported",
@@ -932,7 +965,7 @@ export function showArticle(container, reading, textarea, onEdit, options = {}) 
   const workflow = editingWorkflow(reading, textarea, onEdit, options, refreshReading);
   const structure = reading.structure && structureNote(reading.structure, textarea, reading.excerpt, workflow);
   let selectedPassage;
-  const profile=quality(reading,textarea,openPassage,row => {
+  const {box:profile, refreshSource}=quality(reading,textarea,openPassage,row => {
     selectedPassage = row;
     if (!structure) return;
     for (const line of structure.querySelectorAll(".structure-passage")) {
@@ -985,6 +1018,7 @@ export function showArticle(container, reading, textarea, onEdit, options = {}) 
     title.focus();
   }
   function updateFacts() {
+    refreshSource(selectedPassage);
     const previousGroups = new Map(Array.from(list.querySelectorAll("details[data-game]"),
       group => [group.dataset.game, group.open]));
     const gameGroups = new Map();

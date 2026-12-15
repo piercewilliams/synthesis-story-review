@@ -562,6 +562,9 @@ textarea:focus {
 .quality-evidence .quality-quote { margin: .7rem 0; }
 .quality-evidence mark { background: var(--rating-paper, #eee9db); color: var(--text); }
 .quality-evidence .quality-quote { border-color: var(--rating-fill, #53616b); }
+.quality-source { border-inline-start: 2px solid var(--border); margin: .7rem 0; padding-inline-start: .8rem; overflow-wrap: anywhere; }
+.quality-source p { margin: 0; color: var(--text-muted); font: 600 .91rem/1.45 var(--font-sans); }
+.quality-source blockquote { margin: .25rem 0 0; }
 .quality-controls { display: flex; flex-wrap: wrap; gap: 0 1.1rem; }
 .quality-controls .link-button { margin: 0; padding: .5rem 0; min-height: 44px; }
 @media (max-width: 48rem) {
