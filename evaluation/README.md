@@ -20,9 +20,17 @@ The worked report contains the reviewer's findings in its HTML so you can reveal
 
 To compare your own revisions in the browser, open the [comparison screen](https://storyreview.synthesiswork.org/compare.html). Pasting two texts shows changed paragraphs and an unchanged passage. A completed review from the editor or a saved comparison draft adds the five ratings and claim-by-claim evidence. The public worked example is also available on that screen.
 
+## Observe a reporter’s first review
+
+Open the [first-use worksheet](first-use-trial.html) on the observer’s screen. Choose a story and reporting the writer has permission to submit. Before the reporter opens the review, ask what they would do with one passage and why. If they’ve seen the results already, leave the initial note blank. Starting the timer or recording a result locks that note.
+
+When the review opens, time the first decision. Then ask what part the five scores played. A reporter might keep the lead because the reporting supports it, even if a score suggests a rewrite. Record their reason. The editor shows advice and ratings together, so a change of mind alone cannot tell you which mattered.
+
+Download the desk observation before closing the tab. If the review never opened, record where the reporter got stuck. The download omits answers about a review they couldn’t see. The separate suggestion download contains only the example the reporter agreed to share.
+
 ## Give independent editors the ballot
 
-If you want to learn how a reporter uses the editor on their own story, the [first-use worksheet](first-use-trial.html) takes you through that session. The ballot below answers a different question: how independent editors judge the writing in anonymous drafts.
+Use these ballots to compare independent judgments of anonymous drafts. Each editor reads the same material before seeing the model’s assessment.
 
 1. Prepare the material each editor should read. Remove identifying bylines, model signatures and answer hints from the assignment, draft and reporting text before starting the run. Preserve the facts and qualifications needed to judge the writing. The ballot copies the text you supplied. The original source filename, generator names and private case and draft IDs are omitted.
 2. Give each editor a distinct neutral label and **one** offline ballot from the run directory. Alternate `editor-ballot.html` and `editor-ballot-reverse.html` so the same article does not always come first. The second file reverses both the assignments and the drafts within each assignment. Both contain the same reporting, rubric and anonymous draft letters. Keep the directory, its comparison key and `blind-report.html` with the coordinator. That report includes the model's answers even before anyone clicks Reveal.

@@ -285,7 +285,7 @@ test("two synthetic independent editor ballots download offline and join the coo
   assert.ok(Number.isInteger(joined.modelPoints));assert.ok(joined.reviewerQuote.length>0);
 });
 
-test("a desk observer can record an unaided decision or failed visit and release only a cleared example offline",async t=>{
+test("a desk observer can separate an initial edit from the reporter’s reaction and release only a cleared example offline",async t=>{
   const dir=await mkdtemp(join(tmpdir(),"story-review-first-use-"));
   t.after(()=>rm(dir,{recursive:true,force:true}));
   const worksheet=new URL("../../evaluation/first-use-trial.html",import.meta.url).href;
@@ -296,15 +296,24 @@ test("a desk observer can record an unaided decision or failed visit and release
       page.on("request",r=>{if(/^https?:/.test(r.url()))requests.push(r.url());});
       await page.goto(worksheet);
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      const first=page.getByLabel("Before the review, what would they do");
+      const reaction=page.getByLabel("How did the five scores affect");
+      assert.equal(await first.count(),1);
+      assert.ok(await page.locator("select").evaluateAll(controls=>controls.every(el=>el.getBoundingClientRect().height>=44)));
+      const initial="Check the attendance figure against the log.";
+      const response=width===390?"The clarity score led me to shorten the opening.":"The scores left my first choice intact.";
+      await first.fill(initial);
       await page.getByLabel("Session label").fill("Private desk observation");
       const outcome=page.getByLabel("Could they explain");
       const time=page.getByLabel("Seconds to the first decision");
       await page.getByRole("button",{name:"Start timer when review appears"}).click();
+      assert.equal(await first.isEditable(),false);
       await outcome.selectOption("alone");
       assert.ok(Number.isInteger(await time.evaluate(el=>el.valueAsNumber)));
       await time.fill("32");
       await page.getByLabel("Taps or clicks to reach").fill("0");
       await page.getByLabel("What did they decide, and why?").fill("Keep the concrete closing image.");
+      await reaction.fill(response);
       async function exported(button){
         const pending=page.waitForEvent("download");
         await button.click();
@@ -314,11 +323,28 @@ test("a desk observer can record an unaided decision or failed visit and release
       }
       const save=page.getByRole("button",{name:"Download desk observation"});
       const desk=await exported(save);
+      assert.ok(desk.includes("Before the review\n"+initial));
+      assert.ok(desk.includes("Reaction to the five scores\n"+response));
+      assert.ok(desk.includes("Keep the concrete closing image."));
       assert.match(desk,/Yes, unaided[\s\S]*32 seconds/);
       assert.match(desk,/Taps or clicks to the passage\n0\n/);
+      await outcome.selectOption("none");
+      const noDecision=await exported(save);
+      assert.doesNotMatch(noDecision,/Keep the concrete closing image|32 seconds/);
+      assert.ok(noDecision.includes(response));
       await outcome.selectOption("no-review");
       assert.equal(await time.inputValue(),"");
-      assert.match(await exported(save),/They could not reach a review[\s\S]*No decision observed/);
+      await page.getByLabel("Where did they need help").fill("The link did not open.");
+      const failed=await exported(save);
+      assert.match(failed,/They could not reach a review[\s\S]*No decision observed/);
+      assert.ok(failed.includes(initial));
+      assert.ok(!failed.includes(response));
+      assert.ok(failed.includes("The link did not open."));
+      assert.doesNotMatch(failed,/Keep the concrete closing image/);
+      assert.equal(await reaction.isEnabled(),false);
+      await outcome.selectOption("helped");
+      assert.equal(await reaction.inputValue(),response);
+      assert.equal(await first.isEditable(),false);
       const suggestion=page.getByLabel("Example and what");
       const permission=page.getByLabel("Has the reporter cleared");
       const share=page.getByRole("button",{name:"Download cleared suggestion"});
@@ -330,6 +356,23 @@ test("a desk observer can record an unaided decision or failed visit and release
       await permission.selectOption("yes");
       assert.equal((await exported(share)).trim(),await suggestion.inputValue());
       assert.ok(!(await exported(save)).includes(await suggestion.inputValue()));
+      await page.goto(worksheet+"?new-visit");
+      assert.equal(await first.inputValue(),"");
+      assert.equal(await reaction.inputValue(),"");
+      await reaction.fill("Asked about one passage after reading the scores.");
+      assert.equal(await first.isEditable(),false);
+      const later=await exported(save);
+      assert.match(later,/Before the review\nUnrecorded/);
+      assert.ok(!later.includes(initial));
+      await page.goto(worksheet+"?without-timer");
+      await first.fill(initial);
+      await outcome.selectOption("none");
+      assert.equal(await first.isEditable(),false);
+      await reaction.fill("They disagreed with one rating but reached no decision.");
+      const undecided=await exported(save);
+      assert.ok(undecided.includes(initial));
+      assert.ok(undecided.includes(await reaction.inputValue()));
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
       assert.deepEqual(requests,[]);
     } finally {await context.close();}
   }
