@@ -329,6 +329,96 @@ async function openSite(t, env={}, engine=chromium) {
   return {browser, url: "http://127.0.0.1:" + port};
 }
 
+const reviewerRoutes = [
+  {id:"first", provider:"openai", model:"first-model", label:"OpenAI"},
+  {id:"second", provider:"anthropic", model:"second-model", label:"Anthropic"},
+];
+function deskSettings(routes=reviewerRoutes) {
+  return {installation:"self-hosted", provider:routes[0].label,
+    reviewer:{provider:routes[0].provider, model:routes[0].model}, reviewerRoutes:routes,
+    maxCharacters:48000, allowance:{limit:null}, publisherSources:{configured:true}};
+}
+
+test("the first editor screen identifies the funded reviewer and honors the reporter’s choice", async t => {
+  const phone = process.env.STORY_REVIEW_TEST_BROWSER === "webkit";
+  const {browser,url} = await openSite(t,{},phone ? webkit : chromium);
+  const page = await browser.newPage(phone ? devices["iPhone 13"] : {viewport:{width:1280,height:900}});
+  page.setDefaultTimeout(6000);
+  const posts = [];
+  let settings = deskSettings();
+  await page.route("**/api/review**", route => {
+    const request = route.request();
+    if (request.method() === "GET") return route.fulfill({json:settings});
+    posts.push({path:new URL(request.url()).pathname, input:request.postDataJSON()});
+    return route.fulfill({json:{text:JSON.stringify(libraryStory.reply),reviewer:reviewerRoutes[1]}});
+  });
+  await page.goto(url);
+  const disclosure = page.locator("#review-route");
+  await disclosure.filter({hasText:"first-model"}).waitFor();
+  assert.equal(await page.locator("#review-settings").evaluate(el=>el.open),false);
+  const draft = page.locator("#content");
+  await draft.fill(libraryStory.input.draft);
+  await page.locator("#source-name").fill(libraryStory.input.source.name);
+  await page.locator("#source-text").fill(libraryStory.input.source.text);
+  await page.getByRole("button",{name:"Change reviewer",exact:true}).click();
+  const choice = page.locator("#review-settings").getByLabel("Installation reviewer",{exact:true});
+  assert.equal(await choice.inputValue(),"first");
+  await choice.selectOption("second");
+  assert.match(await disclosure.innerText(),/Anthropic.*second-model/);
+  assert.equal(await draft.inputValue(),libraryStory.input.draft);
+  assert.equal(await page.locator("#source-text").inputValue(),libraryStory.input.source.text);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  assert.equal(posts.length,0);
+  await page.locator("#analyze-button").click();
+  await page.locator("#reading-reviewer").filter({hasText:"second-model"}).waitFor();
+  assert.equal(await page.locator(".quality-row").count(),5);
+  assert.equal(posts.length,1);
+  assert.equal(posts[0].path,"/api/review/second");
+  assert.equal(posts[0].input.draft,libraryStory.input.draft);
+  assert.deepEqual(posts[0].input.source,libraryStory.input.source);
+
+  // A later configuration no longer authorizes that reviewer. Never silently substitute another.
+  settings = {...deskSettings(),reviewerRoutes:undefined};
+  await page.locator("#analyze-button").click();
+  await page.getByText(/reviewer is no longer available/i).first().waitFor();
+  assert.equal(posts.length,1);
+  assert.equal(await draft.inputValue(),libraryStory.input.draft);
+  assert.equal(await choice.isVisible(),false);
+  assert.match(await disclosure.innerText(),/first-model/);
+  settings = {...deskSettings(),installation:"public"};
+  await page.reload();
+  await disclosure.filter({hasText:"first-model"}).waitFor();
+  await page.locator("#review-settings > summary").click();
+  assert.equal(await choice.isVisible(),false);
+  assert.equal(await page.locator("#change-reviewer").isVisible(),false);
+});
+
+test("a publisher edition checks permission for the chosen funded reviewer",async t=>{
+  const {browser,url}=await openSite(t);
+  const page=await browser.newPage();
+  page.setDefaultTimeout(6000);
+  await page.route("**/api/import", route=>route.fulfill({json:publisherPreview({reviewers:[reviewerRoutes[1]]})}));
+  const posts=[];
+  await page.route("**/api/review**",route=>{
+    const request=route.request();
+    if(request.method()==="GET") return route.fulfill({json:deskSettings()});
+    posts.push([new URL(request.url()).pathname,request.headers()["x-slopcheck-article-source"]]);
+    return route.fulfill({json:{text:JSON.stringify(guide.reply),reviewer:reviewerRoutes[1]}});
+  });
+  await page.goto(url);
+  await page.locator("#content").fill(publisherLink);
+  const submit=page.locator("#analyze-button");
+  await submit.click();
+  await page.locator("#publisher-review-status").filter({hasText:/not cleared/}).waitFor();
+  assert.equal(await submit.getAttribute("aria-disabled"),"true");
+  await page.locator("#change-reviewer").click();
+  await page.locator("#installation-reviewer").selectOption("second");
+  assert.equal(await submit.getAttribute("aria-disabled"),"false");
+  await submit.click();
+  await page.getByRole("heading",{name:"Your article review",exact:true}).waitFor();
+  assert.deepEqual(posts,[["/api/review/second","signed-preview-1"]]);
+});
+
 test("the first editor screen explains who receives the text and who sees the review", async t => {
   const phone = process.env.STORY_REVIEW_TEST_BROWSER === "webkit";
   const {browser,url} = await openSite(t,{},phone ? webkit : chromium);

@@ -1,4 +1,5 @@
 import { publicEditorAssets } from "./public-editor-assets.mjs";
+import { reviewerRoutes } from "./reviewer-routes.mjs";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { Readable } from "node:stream";
@@ -34,6 +35,7 @@ const settings = localModel ? {label:"the local model", provider:"ollama", model
 if (!localModel && (env.STORY_REVIEW_HOST_ACCESS !== "private" || !settings?.key)) {
   throw new Error("Configure a private authenticated ingress, STORY_REVIEW_HOST_ACCESS=private and a server provider key. For a local model, set STORY_REVIEW_LOCAL_MODEL.");
 }
+const {routes, choices} = reviewerRoutes(settings, env);
 const admissions = await privateAdmissions(env);
 const installation = await readInstallation(env.STORY_REVIEW_INSTALLATION_CONFIG);
 const sources = env.STORY_REVIEW_ARTICLE_SOURCES
@@ -130,17 +132,20 @@ const server=createServer(async (req,res)=>{
     else if (path === "/api/review" && req.method === "GET") {
       response = json({provider:settings.label,siteKey:null,maxCharacters,timeoutMs:articleTimeout,
         installation:"self-hosted",reviewer:{provider:settings.provider,model:settings.model},allowance:await admissions.allowance(),
+        ...(choices ? {reviewerRoutes:choices} : {}),
         ...(sources?.enabled ? {publisherSources:{configured:true}} : {}),
         ...(feedbackUrl ? {feedbackUrl} : {}),
         ...(history ? {history:{enabled:true,retentionDays:historyConfig.retentionDays,allowFullSource:historyConfig.allowFullSource,
           ...(historyConfig.mode==="standalone"?{mode:"standalone"}:{})}} : {})});
     }
-    else if (path === "/api/review" && req.method === "POST") {
+    else if ((path === "/api/review" || path.startsWith("/api/review/")) && req.method === "POST") {
+      const selected = routes.get(path);
+      if (!selected) return await send(res,json({code:"reviewer_unavailable",error:"Choose an available installation reviewer."},409));
       const controller = new AbortController();
       res.once("close",()=>{ if (!res.writableEnded) controller.abort(); });
-      const request = new Request("http://localhost/api/review",{method:"POST",headers:req.headers,
+      const request = new Request(url,{method:"POST",headers:req.headers,
         body:Readable.toWeb(req),duplex:"half",signal:controller.signal});
-      response=await sponsoredReview(request,{...settings,reserve:admissions.reserve,timeoutMs:articleTimeout,
+      response=await sponsoredReview(request,{...selected,reserve:admissions.reserve,timeoutMs:articleTimeout,
         ...(sources ? {authorizeSource:(receipt,reviewer,signal)=>sources.authorizeReview(receipt,sourcePrincipal(req),reviewer,signal)} : {}),
         ...(history ? {issueSaveReceipt:(input,text,reviewer)=>history.receipt(auth.identity(req),input,text,reviewer)} : {})});
     } else {
