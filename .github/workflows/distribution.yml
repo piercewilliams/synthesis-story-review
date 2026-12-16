@@ -105,6 +105,9 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm test
       - run: npx --no-install wrangler deploy --dry-run --outdir /tmp/email-worker-bundle
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
       - name: Compile the public editor with the repository's locked compiler
         working-directory: .
         env:
