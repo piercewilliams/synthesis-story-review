@@ -405,12 +405,16 @@ function groundedContextAdvice(advice, material) {
   return checked.trim() || null;
 }
 
+// The browser and a server issuing a save receipt use the same five-citation check.
+export function articleRatings(draft, text) {
+  const reply = parsedReview(text, null);
+  const lines = paragraphs(draft);
+  return {reply, lines, profile:anchoredProfile(reply.profile, lines)};
+}
+
 export async function readArticle(input, analyze) {
   const article = articleInput(input);
-  // anchoredProfile validates both representations and all five citations.
-  const reply = parsedReview(await analyze(articleRequest(article)), null);
-  const lines = paragraphs(article.draft);
-  const profile = anchoredProfile(reply.profile, lines);
+  const {reply, lines, profile} = articleRatings(article.draft, await analyze(articleRequest(article)));
   const editorial = Array.isArray(reply.findings) ? reply.findings : [];
   const gap = reply.readerContext;
   const context = gap && typeof gap.repair === "string" && gap.repair.trim()

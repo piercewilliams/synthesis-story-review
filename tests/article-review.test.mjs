@@ -655,7 +655,7 @@ test("the current Ragbot cloud catalog and visible-text extraction agree across 
   assert.deepEqual(modelCatalog.anthropic.models.map(x=>x.id),["claude-fable-5-2","claude-opus-5-5","claude-sonnet-5-5","claude-haiku-5-5"]);
   assert.deepEqual(modelCatalog.google.models.map(x=>x.id),["gemini-4-carbon","gemini-4-neon","gemini-4-hydrogen","gemini-3.5-flash-lite"]);
   for(const [provider, entry] of Object.entries(modelCatalog)) {
-    const data={openai:{choices:[{message:{content:"visible"}}]},anthropic:{content:[{type:"thinking",thinking:"internal"},{type:"text",text:"visible"}]},google:{candidates:[{content:{parts:[{thought:true,text:"internal"},{text:"visible"}]}}]}}[provider];
+    const data={openai:{choices:[{message:{content:"visible"}}]},anthropic:{content:[{type:"thinking",thinking:"internal"},{type:"text",text:"visible"}]},google:{candidates:[{finishReason:"STOP",content:{parts:[{thought:true,text:"internal"},{text:"visible"}]}}]}}[provider];
     for(const model of entry.models){
       const text=await callModel({provider,model:model.id,apiKey:"test",systemPrompt:"Read",userPrompt:"Sample",maxTokens:6000,fetcher:async(url,init)=>{
         const body=JSON.parse(init.body); assert.ok(!("temperature" in (body.generationConfig||body)));
