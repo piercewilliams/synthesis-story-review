@@ -39,6 +39,17 @@ test("the editor and each guide identify the installed plugins without opening a
       assert.equal(await stamp.innerText(),identity.version,file);
       assert.ok(await stamp.evaluate(node => node.scrollWidth <= node.clientWidth && node.getBoundingClientRect().right <= innerWidth), file);
       if (file === "index.html") {
+        if (identity === publicSite) {
+          // Check the first paint before the allowance arrives or the page scrolls.
+          for (const id of ["analyze-button", "example-button"]) {
+            const bounds = await page.locator("#" + id).evaluate(node => {
+              const {top, bottom} = node.getBoundingClientRect();
+              return {top, bottom, height: window.visualViewport?.height ?? innerHeight};
+            });
+            assert.ok(bounds.top >= 0 && bounds.bottom > bounds.top && bounds.bottom <= bounds.height,
+              id + " " + JSON.stringify(bounds));
+          }
+        }
         await page.locator("#review-settings summary").first().click();
         const info = await page.locator(".editor-details").innerText();
         assert.ok(info.includes(identity.version) && info.includes(identity.help));

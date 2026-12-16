@@ -351,7 +351,10 @@
 .editor-main .assignment-entry textarea { width:100%; min-height:3.5rem; }
 .editor-main #writer-question { width:100%; }
 @media (max-width:36rem) {
-  .editor-main .editor-deck { margin-top:1.1rem; font-size:1.4rem; }
+  .editor-main .editor-deck { margin-top:.85rem; font-size:1.4rem; }
+  .editor-main .draft-panel { margin-top:.85rem; }
+  .editor-main #analyze-heading { margin:0 0 .35rem; line-height:1.3; }
+  .editor-main .review-availability { margin-bottom:.5rem; }
   .editor-main #content { height:clamp(7.5rem,20svh,10rem); min-height:7.5rem; }
   .editor-main .draft-meta { margin-bottom:.55rem; }
 }
