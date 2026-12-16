@@ -870,8 +870,9 @@ async function runAnalysis(kind) {
     el.resultHeading.textContent = input.excerpt ? "Your excerpt review" : "Your article review";
     el.summary.textContent = review.takeaway;
     el.result.className = "writing-notes";
-    if (review.sourceName && !publisher) {
-      sourcedReading = review;
+    const record = review.sourceName && !publisher ? {review, identity:{editorVersion:reviewVersion, reviewer}} : null;
+    if (record) {
+      sourcedReading = record;
       $("reading-record").hidden = false;
       const scope = [review.factCheckIncomplete
         ? "The fact check is incomplete. Review outstanding claims against “" + review.sourceName + "”."
@@ -894,7 +895,7 @@ async function runAnalysis(kind) {
       if (decision?.restored) {
         pendingRevision = null;
         el.summary.textContent = review.takeaway;
-        sourcedReading = review.sourceName && !publisher ? review : null;
+        sourcedReading = record;
         $("reading-record").hidden = !sourcedReading;
         $("compare-reviewed").textContent = "Compare a revision";
         setStatus("Original draft restored.");
@@ -1069,10 +1070,12 @@ function setStatus(text, isError = false) {
 
 function setupResultActions() {
   $("record-miss").addEventListener("input", () => {
-    if (sourcedReading) sourcedReading.reportedMiss = $("record-miss").value;
+    if (sourcedReading) sourcedReading.review.reportedMiss = $("record-miss").value;
   });
   $("download-record").addEventListener("click", () => {
-    if (sourcedReading) downloadReport(JSON.stringify(editorialRecord(sourcedReading), null, 2), "application/json", "json");
+    if (!sourcedReading) return;
+    const {review, identity} = sourcedReading;
+    downloadReport(JSON.stringify(editorialRecord(review, identity), null, 2), "application/json", "json");
   });
   el.copyResult.addEventListener("click", () => {
     const md = el.result.dataset.rawMarkdown || "";
@@ -1094,7 +1097,7 @@ function downloadReport(text, type, extension) {
   const a = document.createElement("a");
   const timestamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
   a.href = url;
-  a.download = `slopcheck-${timestamp}.${extension}`;
+  a.download = `synthesis-story-review-${timestamp}.${extension}`;
   document.body.appendChild(a);
   a.click();
   a.remove();

@@ -38,7 +38,8 @@ async function exercise(t, options = {}) {
     if (path === "api/review") {
       if (request.method() === "POST") {
         posts.push(request.postDataJSON());
-        return route.fulfill({json:{text,reviewer,editorVersion:originalEditor,...(options.off ? {} : {saveReceipt:"signed-test-receipt"})}});
+        return route.fulfill({json:{text,reviewer,editorVersion:options.unversioned ? undefined : originalEditor,
+          ...(options.off ? {} : {saveReceipt:"signed-test-receipt"})}});
       }
       return route.fulfill({json:{installation:options.off ? "public" : "self-hosted",
         provider:"Test reader",maxCharacters:48000,siteKey:null,...(options.off ? {} : {history:{enabled:true,retentionDays:14,allowFullSource:options.full===true}})}});
@@ -93,6 +94,28 @@ async function readLibrary(page) {
   await page.getByRole("button",{name:"Review my draft",exact:true}).click();
   await page.getByRole("region",{name:"Your editing plan"}).waitFor();
 }
+
+test("the editorial download identifies the reviewing editor, its plugins and the five original scores", async t => {
+  for (const unversioned of [false,true]) {
+    const {page,posts,mutations}=await exercise(t,{unversioned});
+    await readLibrary(page);
+    await page.locator("#reading-record summary").click();
+    const pending=page.waitForEvent("download",{timeout:4000});
+    await page.getByRole("button",{name:"Download editorial record"}).click();
+    const file=await pending;
+    const record=JSON.parse(await readFile(await file.path(),"utf8"));
+    assert.equal(record.editorVersion,unversioned ? null : originalEditor);
+    assert.equal(record.version,reading.version,"keep the fingerprint of this draft and its source");
+    assert.deepEqual(record.reviewer,{provider:"fixture",model:"editor"});
+    assert.equal(record.quality.average,78.8);
+    assert.deepEqual(record.quality.ratings,reading.profile.map(({id,label,rating,points,paragraph})=>({id,label,rating,points,paragraph})));
+    assert.doesNotMatch(JSON.stringify(record),/signed-test-receipt|interview shirt|story-policy/);
+    assert.match(file.suggestedFilename(),/^synthesis-story-review-.*\.json$/);
+    assert.equal(posts.length,1);
+    assert.deepEqual(mutations,[]);
+    await page.close();
+  }
+});
 
 test("old saved readings do not inherit the version of the opening editor", async t => {
   const {page} = await exercise(t,{legacy:true});
