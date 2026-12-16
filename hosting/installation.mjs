@@ -1,5 +1,33 @@
 import { readFile, realpath, stat } from "node:fs/promises";
 import { basename, dirname, extname, join } from "node:path";
+import { createHash } from "node:crypto";
+import { publicEditorAssets } from "./public-editor-assets.mjs";
+
+// The web editor has a calendar version independent of the CLI, plugins and scoring engine.
+export const editorRelease = "2026.12.15";
+let build;
+async function editorBuild() {
+  const hash = createHash("sha256");
+  // The same public inputs exist in a source archive, a container and the Pages build.
+  // Compute before applying operator branding. Do not hash operator files or secrets.
+  for (const path of [...publicEditorAssets].sort()) {
+    const bytes = await readFile(new URL("../" + path, import.meta.url));
+    hash.update(path).update("\0").update(String(bytes.length)).update("\0").update(bytes);
+  }
+  return hash.digest("hex").slice(0,10);
+}
+
+export async function editorIdentity(edition, plugins = []) {
+  build ??= editorBuild();
+  const release = "v" + editorRelease + " · build " + await build;
+  const names = plugins.map(plugin => plugin.name + " v" + plugin.version);
+  const list = names.length ? "Publisher plugin" + (names.length === 1 ? "" : "s") + ": " + names.join(", ") : "No publisher plugins";
+  const version = [edition, release, list].join(" · ");
+  const help = names.length
+    ? "These plugins can request articles from their publishers. Access depends on your account and the rights for each story."
+    : "This editor can open public links. For subscriber stories, use your newsroom’s connected editor or paste text you have permission to share.";
+  return {version,help};
+}
 
 function escapeText(value) {
   return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
@@ -46,7 +74,15 @@ export async function readInstallation(filename) {
   return {name, operator, logo};
 }
 
-export function renderInstallation(html, installation) {
+export function renderInstallation(html, installation, identity) {
+  if (identity) {
+    const marker = "<!-- installation-owner -->";
+    if (!html.includes(marker)) throw new Error("Missing editor header.");
+    const text = escapeText(identity.version);
+    html = html.replace(marker, () => '<p class="editor-identity">' + text + '</p>' + marker)
+      .replace("<!-- editor-details -->", () => '<section class="editor-details" aria-label="About this installation">' +
+        '<h3>About this installation</h3><p>Synthesis Story Review · ' + text + '</p><p>' + identity.help + '</p></section>');
+  }
   if (!installation) return html;
   const {name, operator, logo} = installation;
   const title = '<span class="installation-brand">' + (logo ? '<img src="' + logo.file + '" alt="">' : "") + name + '</span>';

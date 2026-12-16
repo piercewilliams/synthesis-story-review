@@ -32,6 +32,17 @@ function fixture({adapters=[route],result=success,sourceEnv=env,extra={}}={}) {
 }
 const outcome = code => error => error.code === code;
 
+test("only active publisher plugins contribute names and versions to the editor", () => {
+  const extra = {...route,id:"city",hosts:["city.example.org"],displayName:"The City & County",version:"2.8.1"};
+  const {sources,calls} = fixture({adapters:[route,extra,{...route,id:"retired",enabled:false,hosts:["old.example.org"]}]});
+  assert.deepEqual(sources.plugins,[{name:"desk",version},{name:"The City & County",version:"2.8.1"}]);
+  assert.deepEqual(fixture({adapters:[{...route,enabled:false}]}).sources.plugins,[]);
+  assert.deepEqual(calls,[]);
+  for (const displayName of ["", "   ", "Hidden\u202eName", "bad\nline", "a".repeat(81)]) {
+    assert.throws(()=>fixture({adapters:[{...extra,displayName}]}));
+  }
+});
+
 test("a managed story offers reporting links only for words in the supplied edition", async () => {
   const text = "The board minutes give the time of the last sailing.";
   const article = {...success.article,blocks:[{kind:"paragraph",text}]};

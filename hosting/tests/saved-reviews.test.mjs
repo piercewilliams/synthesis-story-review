@@ -258,6 +258,7 @@ test("authenticated saved reviews survive restart, enforce live story and findin
     const page=await(await request(saved)).json();
     assert.equal(page.role,"owner");assert.deepEqual(page.story,story);assert.equal(page.input.source,null);
     assert.equal(page.review.factCheck.sourceRetention,"none");
+    assert.match(page.review.editorVersion,/^Installed site · v.* · No publisher plugins$/);
     assert.equal(page.review.factCheck.sourceName,null);
     assert.ok(page.review.factCheck.claims.every(claim=>claim.evidence===null));
     const selected={paragraph:2,quote:"Money for a second staff member on those six evenings is approved."};
@@ -275,7 +276,8 @@ test("authenticated saved reviews survive restart, enforce live story and findin
     const shared=await grant();assert.equal(shared.status,201);const firstGrant=await shared.json();
     const narrow=await(await request(link,{cookie:colleague})).json();
     assert.equal(narrow.role,"recipient");assert.equal(narrow.finding.quote,page.review.profile.find(axis=>axis.id==="clarity").quote);
-    assert.deepEqual(Object.keys(narrow).sort(),["expiresAt","finding","id","role","savedAt"]);
+    assert.deepEqual(Object.keys(narrow).sort(),["editorVersion","expiresAt","finding","id","role","savedAt"]);
+    assert.equal(narrow.editorVersion,page.review.editorVersion);
     assert.equal(narrow.finding.paragraph,page.review.profile.find(axis=>axis.id==="clarity").paragraph);
     assert.deepEqual(Object.keys(narrow.finding).sort(),["end","id","label","nextStep","paragraph","points","quote","rating","reason","start"]);
     assert.deepEqual((await(await request(home,{cookie:colleague})).json()).items,[]);

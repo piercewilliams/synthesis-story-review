@@ -62,6 +62,10 @@ To find how many staff originals received a quality review, an operator can join
 
 ## Give your installation a name and logo
 
+Every page of the packaged site, the installed editor and the personal editor identifies the edition and web version. The calendar version belongs to the editor. Its ten-character build code comes from the public editor files before branding. Two organizations running the same editor files should see the same build code. The command-line package and the scoring engine have their own version numbers.
+
+Open **Review options** to see what the installation can fetch. The header lists the [enabled publisher plugins](../publisher-sources/README.md#connect-your-installation) and the versions the server expects. A logo alone gives the editor no subscriber access. A review keeps its original version line when saved, reopened or downloaded. Earlier records without a version say so.
+
 A reporter can recognize the site their publication operates from any page. The header shows the installation name, its operator and a credit linking to Synthesis Story Review and the MIT license. The original name appears if you omit these settings.
 
 Keep a JSON file outside the source repository. For example:

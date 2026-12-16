@@ -35,13 +35,13 @@ export async function onRequest({request, env: bindings}) {
       return row?.used ?? 0;
     };
     const [allowance, fundingPausedUntil] = await Promise.all([reviewAllowance(limit,readUsed),currentFundingPause(kv,key)]);
-    return json({provider:settings.label, reviewer:{provider:settings.provider,model:settings.model}, siteKey:env.STORY_REVIEW_SITE_KEY, maxCharacters, installation:"public", allowance, fundingPausedUntil});
+    return json({provider:settings.label, reviewer:{provider:settings.provider,model:settings.model}, siteKey:env.STORY_REVIEW_SITE_KEY, maxCharacters, installation:"public", editorVersion:env.STORY_REVIEW_EDITOR_VERSION, allowance, fundingPausedUntil});
   }
   if (request.method === "POST") {
     const until = await currentFundingPause(kv,key);
     if (until) return fundingPauseResponse(until);
   }
-  return sponsoredReview(request, {...settings,
+  return sponsoredReview(request, {...settings,editorVersion:env.STORY_REVIEW_EDITOR_VERSION,
     verify:async request => (await verifyTurnstile(request.headers.get("X-Turnstile-Token"), env.TURNSTILE_SECRET_KEY, request.headers.get("CF-Connecting-IP"))).ok,
     reserve:() => reserveDailyReview(env.STORY_REVIEW_REVIEW_DB, utcDay(), limit, scope),
     rememberFundingPause:until => kv?.put(key,until,{expirationTtl:fundingPauseSeconds}),

@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { Readable } from "node:stream";
 import { privateAdmissions } from "./private-usage.mjs";
-import { readInstallation, renderInstallation, operatorFeedbackUrl } from "./installation.mjs";
+import { editorIdentity, readInstallation, renderInstallation, operatorFeedbackUrl } from "./installation.mjs";
 import { sponsoredReview, providerSettings, maxCharacters, json, generateReading, reviewerIdentity } from "./sponsored-review.mjs";
 import { publicReference } from "../involvement.mjs";
 import { provenanceService } from "./provenance-service.mjs";
@@ -40,6 +40,7 @@ const admissions = await privateAdmissions(env);
 const installation = await readInstallation(env.STORY_REVIEW_INSTALLATION_CONFIG);
 const sources = env.STORY_REVIEW_ARTICLE_SOURCES
   ? await (await import("./article-sources.mjs")).readArticleSources(env) : null;
+const editor = await editorIdentity("Installed site", sources?.plugins);
 let originReference = null;
 if (env.STORY_REVIEW_INVOLVEMENT_PROFILE) {
   try {
@@ -74,7 +75,7 @@ if (Object.keys(env).some(key=>key.startsWith("STORY_REVIEW_HISTORY_"))) {
     historyStore=(await import("./saved-review-store.mjs")).openSavedReviewStore(historyConfig);
     try { await historyStore.ready(); await historyStore.prune(); }
     catch { throw new Error("Private history could not open its database. Check the connection, role and saved-review schema."); }
-    history=(await import("./saved-reviews.mjs")).savedReviewService(historyConfig,historyStore);
+    history=(await import("./saved-reviews.mjs")).savedReviewService(historyConfig,historyStore,{editorVersion:editor.version});
     for (const file of ["saved-view.html","saved-reviews.mjs","saved-review.css"]) assets.add(file);
   }
 }
@@ -131,7 +132,7 @@ const server=createServer(async (req,res)=>{
     }
     else if (path === "/api/review" && req.method === "GET") {
       response = json({provider:settings.label,siteKey:null,maxCharacters,timeoutMs:articleTimeout,
-        installation:"self-hosted",reviewer:{provider:settings.provider,model:settings.model},allowance:await admissions.allowance(),
+        installation:"self-hosted",editorVersion:editor.version,reviewer:{provider:settings.provider,model:settings.model},allowance:await admissions.allowance(),
         ...(choices ? {reviewerRoutes:choices} : {}),
         ...(sources?.enabled ? {publisherSources:{configured:true}} : {}),
         ...(feedbackUrl ? {feedbackUrl} : {}),
@@ -145,7 +146,7 @@ const server=createServer(async (req,res)=>{
       res.once("close",()=>{ if (!res.writableEnded) controller.abort(); });
       const request = new Request(url,{method:"POST",headers:req.headers,
         body:Readable.toWeb(req),duplex:"half",signal:controller.signal});
-      response=await sponsoredReview(request,{...selected,reserve:admissions.reserve,timeoutMs:articleTimeout,
+      response=await sponsoredReview(request,{...selected,editorVersion:editor.version,reserve:admissions.reserve,timeoutMs:articleTimeout,
         ...(sources ? {authorizeSource:(receipt,reviewer,signal)=>sources.authorizeReview(receipt,sourcePrincipal(req),reviewer,signal)} : {}),
         ...(history ? {issueSaveReceipt:(input,text,reviewer)=>history.receipt(auth.identity(req),input,text,reviewer)} : {})});
     } else {
@@ -157,7 +158,7 @@ const server=createServer(async (req,res)=>{
       else {
         const mime=file.endsWith(".html") ? "text/html" : file.endsWith(".css") ? "text/css" : file.endsWith(".json") ? "application/json" : file.endsWith(".js") || file.endsWith(".mjs") ? "text/javascript" : "text/plain";
         let content=req.method==="HEAD"?null:await readFile(new URL("../"+file,import.meta.url));
-        if (content && installation && file.endsWith(".html")) content=renderInstallation(content.toString("utf8"), installation);
+        if (content && file.endsWith(".html")) content=renderInstallation(content.toString("utf8"), installation, editor);
         if (content && file==="index.html" && auth?.mode==="google") {
           content=content.toString("utf8").replace("</nav>",'<form action="/auth/logout" method="post"><button class="link-button" type="submit">Sign out</button></form></nav>');
         }

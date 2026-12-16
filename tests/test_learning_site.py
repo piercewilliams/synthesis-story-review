@@ -34,6 +34,21 @@ class PageLinks(HTMLParser):
 
 
 class LearningSiteTest(unittest.TestCase):
+    def test_every_published_header_identifies_the_same_editor_and_plugin_access(self):
+        with tempfile.TemporaryDirectory() as temp:
+            out = Path(temp)
+            prepare(out, "00000000-0000-0000-0000-000000000000", "2", "test")
+            for page in PAGES:
+                text = (out / "public" / page).read_text(encoding="utf-8")
+                header = text.split("</header>", 1)[0]
+                self.assertIn('class="editor-identity"', header, page)
+                self.assertIn("Public site", header)
+                self.assertIn("No publisher plugins", header)
+                version = re.search(r"v\d{4}\.\d+\.\d+ · build [0-9a-f]{10}", header).group()
+                self.assertIn(version, (out / "wrangler.toml").read_text())
+                if page == "index.html":
+                    self.assertIn(version, text.split('id="review-settings"')[1].split("</details>", 1)[0])
+
     def test_public_pages_request_stylesheets_by_their_content_version(self):
         with tempfile.TemporaryDirectory() as temp:
             out = Path(temp)

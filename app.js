@@ -780,6 +780,8 @@ async function runAnalysis(kind) {
     if (question) input.question = question;
     let reviewer = tier === "byok" ? {provider:el.provider.value,model,settings:{}} : null;
     let privateCopy = null;
+    // A hosted reply can come from a newer deployment than the open tab.
+    let reviewVersion = tier === "hosted" ? null : document.querySelector(".editor-identity")?.textContent;
     const review = await readArticle(input, async request => {
       if (!publisher && tier === "chat") return chat.manual(input,request,run.signal);
       if (!publisher && tier === "byok") return analyze(request);
@@ -831,6 +833,7 @@ async function runAnalysis(kind) {
       }
       const answer = await response.json();
       reviewer = answer.reviewer || null;
+      reviewVersion = typeof answer.editorVersion === "string" ? answer.editorVersion : null;
       if (requestedRoute && (reviewer?.provider !== requestedRoute.provider || reviewer?.model !== requestedRoute.model)) {
         throw Object.assign(new Error("Unexpected reviewer."),{code:"reviewer_mismatch"});
       }
@@ -848,12 +851,17 @@ async function runAnalysis(kind) {
       reviewer?.model ? "Reviewed with " + reviewer.model + ". " : "The review service did not identify its model. ";
     const modelGuide=document.createElement("a");modelGuide.href="faq.html#review-model";modelGuide.textContent="How model choice affects your review";
     byline.append(" ",modelGuide);byline.hidden=false;
+    const version = document.createElement("span");
+    version.className = "review-editor-version";
+    version.textContent = reviewVersion ? "Review editor · " + reviewVersion : "The editor version wasn’t recorded.";
+    byline.append(document.createElement("br"),version);
     if (kind === "detailed") {
       const rubric = await sharedEditorialRubric();
       if (activeRun !== run) return;
       el.resultHeading.textContent = "Detailed editorial report";
       el.result.className = "result-content";
       showEditorialReport(el.result, review, rubric);
+      if (reviewVersion) el.result.dataset.rawMarkdown += "\n\n" + version.textContent.replace(/([\\\u0060*_[\]<>&])/gu,"\\$1");
       el.reportActions.hidden = false;
       setStatus("");
       el.resultHeading.focus();

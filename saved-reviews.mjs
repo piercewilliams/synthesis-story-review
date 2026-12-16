@@ -480,6 +480,8 @@ if (main) {
       if (!active()) return;
       heading.textContent = axis ? "Saved finding" : "Saved review";
       message.textContent = "Saved " + date(record.savedAt) + " · Available until " + date(record.expiresAt);
+      const editor = record.review?.editorVersion ?? record.editorVersion;
+      body.append(element("p", editor ? "Original review · " + editor : "The original editor version wasn’t recorded.", "review-editor-version"));
       if (axis && record.finding) body.append(passage(record.finding));
       else if (record.role === "owner") body.append(ownerView(record));
       else throw new Error("Unavailable reading");

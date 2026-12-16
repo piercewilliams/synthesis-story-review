@@ -1,9 +1,62 @@
 import assert from "node:assert/strict";
-import {readdir} from "node:fs/promises";
+import {readFile, readdir} from "node:fs/promises";
+import {editorIdentity,renderInstallation} from "../../hosting/installation.mjs";
 import test from "node:test";
 import {chromium, devices, webkit} from "playwright-core";
 
 const root = new URL("../../", import.meta.url);
+
+test("the editor and each guide identify the installed plugins without opening a menu", async t => {
+  const phone = process.env.STORY_REVIEW_TEST_BROWSER === "webkit";
+  const browser = await (phone ? webkit : chromium).launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({...(phone ? devices["iPhone 13"] : {viewport:{width:1440,height:900}}),javaScriptEnabled:false});
+  const current = await editorIdentity("Installed site",[{name:"Gazette & Tribune",version:"4.12.1"},
+    {name:"Press <Archive>",version:"1.2.3"}]);
+  const publicSite = await editorIdentity("Public site");
+  assert.equal(current.version.split(" · ")[2], publicSite.version.split(" · ")[2]);
+  const brand = {name:"The Gazette",operator:"City News"};
+  const files = (await readdir(root)).filter(file=>file.endsWith(".html"));
+  for (const identity of [current,publicSite]) {
+    const host = identity === current ? "staff" : "public";
+    await page.route("https://" + host + ".example.org/*", async route => {
+      const file = new URL(route.request().url()).pathname.slice(1);
+      if (files.includes(file)) {
+        const template = await readFile(new URL(file,root),"utf8");
+        const body = renderInstallation(template, identity === current ? brand : null, identity);
+        return route.fulfill({contentType:"text/html; charset=utf-8",body});
+      }
+      if (["style.css","learn.css","compare.css","saved-review.css"].includes(file)) {
+        return route.fulfill({contentType:"text/css",body:await readFile(new URL(file,root))});
+      }
+      return route.abort();
+    });
+    for (const file of files) {
+      if (identity === publicSite && file === "saved-view.html") continue;
+      await page.goto("https://" + host + ".example.org/" + file);
+      const stamp = page.locator("header .editor-identity");
+      assert.ok(await stamp.isVisible(),file);
+      assert.equal(await stamp.innerText(),identity.version,file);
+      assert.ok(await stamp.evaluate(node => node.scrollWidth <= node.clientWidth && node.getBoundingClientRect().right <= innerWidth), file);
+      if (file === "index.html") {
+        if (identity === publicSite) {
+          // Check the first paint before the allowance arrives or the page scrolls.
+          for (const id of ["analyze-button", "example-button"]) {
+            const bounds = await page.locator("#" + id).evaluate(node => {
+              const {top, bottom} = node.getBoundingClientRect();
+              return {top, bottom, height: window.visualViewport?.height ?? innerHeight};
+            });
+            assert.ok(bounds.top >= 0 && bounds.bottom > bounds.top && bounds.bottom <= bounds.height,
+              id + " " + JSON.stringify(bounds));
+          }
+        }
+        await page.locator("#review-settings summary").first().click();
+        const info = await page.locator(".editor-details").innerText();
+        assert.ok(info.includes(identity.version) && info.includes(identity.help));
+      }
+    }
+  }
+});
 
 test("the product name and former name read as two lines on every site header", async t => {
   const phone = process.env.STORY_REVIEW_TEST_BROWSER === "webkit";

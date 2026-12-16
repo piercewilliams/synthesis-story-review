@@ -204,7 +204,13 @@ export function articleSources(manifest,{env=installationSettings(process.env),n
     if (saved.edition !== digestArticle(article)) throw new ImportProblem("publisher_changed",409);
     return {excerpt:article.completeness !== "complete"};
   }
-  return {preview,authorizeReview,enabled:manifest.adapters.some(adapter=>adapter.enabled !== false)};
+  // Advertise only the registered, enabled routes. Never pass configuration or credentials to the UI.
+  const plugins = manifest.adapters.filter(adapter => adapter.enabled !== false).map(adapter => {
+    const name = (adapter.displayName ?? adapter.id).trim();
+    if (!name) throw routingError();
+    return {name,version:adapter.version};
+  });
+  return {preview,authorizeReview,enabled:plugins.length > 0,plugins};
 }
 
 export async function readArticleSources(env) {
