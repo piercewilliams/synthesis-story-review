@@ -4,6 +4,7 @@ import {mkdtemp, readFile, rm} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {spawnSync} from "node:child_process";
+import {fileURLToPath} from "node:url";
 import {readArticle} from "../article-review.mjs";
 import {serializeReview} from "../review-contract.mjs";
 
@@ -225,6 +226,84 @@ test("independent agreement counts finished assignments and excludes practice an
   assert.equal(summary.editors[0].axes.clarity.unassessed,2);
   assert.equal(summary.editorAgreement[0].axes.clarity.compared,1);
   assert.deepEqual([...new Set(summary.editors[0].decisions.map(d=>d.case))],[finished.id]);
+});
+
+test("the editors can discuss passages before the coordinator opens any model result",async t=>{
+  const {run,dir}=await inRun(t,hundredPairs().slice(0,4));
+  await writeRunFiles(run);
+  const {readBallot,compareEditors,comparisonPage}=await import("../evaluation/compare-editors.mjs");
+  const page=await readFile(join(dir,"editor-ballot.html"),"utf8");
+  const study=readBallot(page);
+  const [c,next]=study.cases, draft=c.drafts[0];
+  const line=draft.draft.split("\n")[0];
+  const first={format:"slopcheck-independent-judgments/1",runId:study.runId,order:"forward",editor:"Private desk one",
+    cases:[{id:c.id,sealed:true,drafts:[
+      {draft:draft.label,ratings:{clarity:2,specificity:3,engagement:4},quotes:{clarity:line},notes:{clarity:"Private explanation"},
+        sourceVerdict:"concern",factQuote:line,sourceQuote:c.sources[0].text,factNote:"Internal"},
+      {draft:c.drafts[1].label,ratings:{clarity:4},sourceVerdict:"sound"}]},
+      {id:next.id,sealed:false,drafts:[{draft:"A",ratings:{clarity:1}}]}]};
+  const other=structuredClone(first);other.editor="Private desk two";other.order="reverse";
+  const mark=other.cases[0].drafts[0];
+  mark.ratings.clarity=4;mark.ratings.engagement=null;mark.sourceVerdict="sound";
+  other.cases[0].drafts[1].sourceVerdict="unassessed";
+  other.cases[0].drafts.reverse();other.cases[1].sealed=true;other.cases.reverse();
+  const pair=[first,other];
+  const result=compareEditors(study,pair);
+  assert.deepEqual(compareEditors(readBallot(await readFile(join(dir,"editor-ballot-reverse.html"),"utf8")),pair),result);
+  assert.deepEqual(result.axes.clarity,{compared:2,agree:1,disagree:1,unassessed:2});
+  assert.equal(result.axes.specificity.agree,1);
+  assert.equal(result.axes.engagement.unassessed,4);
+  assert.deepEqual(result.fidelity,{compared:1,agree:0,disagree:1,unassessed:3});
+  assert.equal(result.differences.length,2);
+  const report=comparisonPage(result);
+  assert.ok(report.includes(line)&&report.includes(c.sources[0].text));
+  assert.equal(report.split(c.sources[0].text).length,2);
+  assert.equal(report.split(line).length,3);
+  assert.match(report,/Both cited this reporting/);
+  assert.doesNotMatch(JSON.stringify(result)+report,/Private desk|Private explanation|Internal|<script|"variant"|modelPoints|reviewerQuote|case-[0-9a-f]{16}/i);
+  assert.throws(()=>readBallot(page.replace("slopcheck-editor-ballot/1","slopcheck-blind-study/1")),/independent ballot/i);
+  assert.throws(()=>compareEditors(study,[first]),/two/i);
+  assert.throws(()=>compareEditors(study,[first,{...other,editor:" PRIVATE desk One "}]),/distinct/i);
+  assert.throws(()=>compareEditors(study,[first,{...other,runId:"another"}]),/this run/i);
+  assert.throws(()=>compareEditors(study,[first,{...other,format:"slopcheck-comparison-notes/1"}]),/comparison report/i);
+  mark.sourceQuote="Invented evidence";
+  assert.throws(()=>compareEditors(study,pair),/supporting passage/i);
+  mark.sourceQuote=null;mark.quotes.clarity="not in the draft";
+  assert.throws(()=>compareEditors(study,pair),/quotation/i);
+  mark.quotes.clarity=[line];
+  assert.throws(()=>compareEditors(study,pair),/quotation/i);
+  mark.quotes.clarity=line;mark.ratings.clarity=2;mark.sourceVerdict="concern";
+  assert.match(comparisonPage(compareEditors(study,pair)),/agreed on every judgment they both recorded/);
+  other.cases.find(x=>x.id===c.id).sealed=false;
+  assert.match(comparisonPage(compareEditors(study,pair)),/no finished judgments in common/);
+});
+
+test("the independent discussion uses only the supplied files and keeps missing evidence explicit",async t=>{
+  const input=hundredPairs().slice(0,2);
+  for(const row of input)row.draft+="\n<em>North</em>";
+  const {run,dir}=await inRun(t,input);
+  await writeRunFiles(run);
+  const {writeFile,copyFile,readdir}=await import("node:fs/promises");
+  const temp=await mkdtemp(join(tmpdir(),"story-review-readings-"));
+  t.after(()=>rm(temp,{recursive:true,force:true}));
+  await copyFile(join(dir,"editor-ballot.html"),join(temp,"ballot.html"));
+  const data=embeddedStudy(await readFile(join(temp,"ballot.html"),"utf8"));
+  for(const [i,n] of [2,4].entries()){
+    const entry={format:"slopcheck-independent-judgments/1",runId:data.runId,order:i?"reverse":"forward",editor:"Private "+i,
+      cases:[{id:data.cases[0].id,sealed:true,drafts:[{draft:"A",ratings:{clarity:n},quotes:{clarity:i?"":"<em>North</em>"}}]}]};
+    await writeFile(join(temp,i+".json"),JSON.stringify(entry));
+  }
+  const exec=()=>spawnSync(process.execPath,[fileURLToPath(new URL("../evaluation/compare-editors.mjs",import.meta.url)),
+    "--ballot","ballot.html","--judgments","0.json","--judgments","1.json","--out","discussion.html"],{cwd:temp,encoding:"utf8"});
+  const made=exec();
+  assert.equal(made.status,0,made.stderr);
+  const html=await readFile(join(temp,"discussion.html"),"utf8");
+  assert.match(html,/&lt;em&gt;North&lt;\/em&gt;/);
+  assert.match(html,/No passage cited/);
+  assert.doesNotMatch(html,/<em>|Private 0|Private 1/);
+  assert.deepEqual((await readdir(temp)).sort(),["0.json","1.json","ballot.html","discussion.html"]);
+  assert.notEqual(exec().status,0);
+  assert.equal(await readFile(join(temp,"discussion.html"),"utf8"),html);
 });
 
 test("the independent ballot contains the anonymous inputs and stays byte-identical when machine answers arrive",async t=>{
