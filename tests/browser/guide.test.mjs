@@ -454,6 +454,40 @@ test("the first editor screen identifies the funded reviewer and honors the repo
   assert.equal(await page.locator("#change-reviewer").isVisible(),false);
 });
 
+test("a funded reviewer that stops early leaves the reporter's choice, draft and reporting intact",async t=>{
+  const phone=process.env.STORY_REVIEW_TEST_BROWSER==="webkit";
+  const {browser,url}=await openSite(t,{},phone ? webkit : chromium);
+  const page=await browser.newPage(phone ? devices["iPhone 13"] : {viewport:{width:1280,height:900}});
+  const google={id:"google.gemini-4-hydrogen",provider:"google",model:"gemini-4-hydrogen",label:"Google"};
+  const settings=deskSettings([...reviewerRoutes,google]);
+  const posts=[];
+  await page.route("**/api/review**",route=>{
+    const req=route.request();
+    if(req.method()==="GET") return route.fulfill({json:settings});
+    posts.push(new URL(req.url()).pathname);
+    return route.fulfill({status:502,json:{code:"invalid_provider_review",error:"Internal provider details"}});
+  });
+  await page.goto(url);
+  await page.getByRole("button",{name:"Change reviewer",exact:true}).click();
+  const choice=page.locator("#review-settings").getByLabel("Installation reviewer",{exact:true});
+  assert.equal(await choice.inputValue(),"first");
+  await choice.selectOption(google.id);
+  const {draft,source}=libraryStory.input;
+  await page.locator("#content").fill(draft);
+  await page.locator("#source-name").fill(source.name);
+  await page.locator("#source-text").fill(source.text);
+  await page.locator("#analyze-button").click();
+  await page.getByRole("heading",{name:"Your review couldn’t finish"}).waitFor();
+  assert.deepEqual(posts,["/api/review/"+google.id]);
+  assert.equal(await choice.inputValue(),google.id);
+  assert.equal(await page.locator("#content").inputValue(),draft);
+  assert.equal(await page.locator("#source-name").inputValue(),source.name);
+  assert.equal(await page.locator("#source-text").inputValue(),source.text);
+  assert.match(await page.locator("body").innerText(),/five ratings matched to your draft/);
+  assert.doesNotMatch(await page.locator("body").innerText(),/Internal provider details/);
+  assert.equal(await page.locator("#result .component-scores").count(),0);
+});
+
 test("a publisher edition checks permission for the chosen funded reviewer",async t=>{
   const {browser,url}=await openSite(t);
   const page=await browser.newPage();

@@ -949,6 +949,7 @@ async function runAnalysis(kind) {
       let notice = "The service couldn’t complete the reading. Try again in a moment.";
       if (error.code === "reviewer_unavailable") notice = reviewerChanged;
       if (error.code === "reviewer_mismatch") notice = "The service named a different reviewer in its response. Check with your site operator before sending another draft.";
+      if (error.code === "invalid_provider_review") notice = "The reviewer couldn’t return five ratings matched to your draft. We didn’t send it again or switch reviewers.";
       if (tier === "hosted" && error.code === "sponsor_funding_paused") {
         const reported = Date.parse(error.fundingPausedUntil);
         fundingPausedUntil = reported > Date.now() ? reported : Date.now() + 300000;

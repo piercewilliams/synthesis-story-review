@@ -1,6 +1,7 @@
 import { quotaStatement } from "./usage.mjs";
-import { articleCharacterLimit, articleInput, articleRequest, articleSize } from "../article-review.mjs";
-import { callModel, modelCatalog } from "../model-api.mjs";
+import { articleCharacterLimit, articleInput, articleRatings, articleRequest, articleSize } from "../article-review.mjs";
+import { UnreadableReview } from "../writer-review.mjs";
+import { callModel, IncompleteModelReply, modelCatalog } from "../model-api.mjs";
 import { ImportProblem } from "../article-input/errors.mjs";
 
 export const maxCharacters = articleCharacterLimit;
@@ -23,6 +24,8 @@ export function reviewerIdentity(settings) {
   const generation = {maxOutputTokens:8192};
   if (settings.provider === "ollama") Object.assign(generation, {contextTokens:32768, temperature:0, think:false, format:"json"});
   if (settings.provider === "anthropic") Object.assign(generation, {thinking:"adaptive", apiVersion:"2026-10-21"});
+  // Hydrogen shares its token limit between reasoning and the five passage-based ratings.
+  if (settings.provider === "google" && settings.model === "gemini-4-hydrogen") generation.thinkingLevel = "LOW";
   if (settings.revision) generation.operatorRevision = settings.revision;
   return {provider:settings.provider, model:settings.model, settings:generation};
 }
@@ -57,10 +60,17 @@ export async function readArticleInput(request) {
   return input;
 }
 
-export function generateReading(settings, job, signal) {
-  return settings.generate ? settings.generate(job,signal) : callModel({
-    ...job, provider:settings.provider, model:settings.model, apiKey:settings.key, fetcher:settings.fetcher, signal,
-  });
+export async function generateReading(settings, job, signal) {
+  if (settings.generate) return settings.generate(job,signal);
+  const {thinkingLevel} = reviewerIdentity(settings).settings;
+  try {
+    return await callModel({
+      ...job, thinkingLevel, provider:settings.provider, model:settings.model, apiKey:settings.key, fetcher:settings.fetcher, signal,
+    });
+  } catch (error) {
+    if (error instanceof IncompleteModelReply) throw new UnreadableReview(error.message);
+    throw error;
+  }
 }
 
 export async function sponsoredReview(request, settings) {
@@ -91,6 +101,7 @@ export async function sponsoredReview(request, settings) {
     const job = articleRequest(input);
     const signal = AbortSignal.any([request.signal, deadline]);
     const text = await generateReading(settings,job,signal);
+    if (settings.provider === "google") articleRatings(input.draft,text);
     const reviewer = reviewerIdentity(settings);
     const result = {text, reviewer};
     if (settings.editorVersion) result.editorVersion = settings.editorVersion;
@@ -101,6 +112,9 @@ export async function sponsoredReview(request, settings) {
     return json(result);
   } catch (error) {
     if (deadline.aborted) return json({error:"The provider ran out of time. Your draft is still in this tab."},504);
+    if (error instanceof UnreadableReview) {
+      return json({code:"invalid_provider_review",error:"The reviewer did not return five ratings matched to your draft."},502);
+    }
     if (settings.provider === "openai" && error?.status === 429 && error.fundingDenied) {
       const until = new Date(Date.now() + fundingPauseSeconds * 1000).toISOString();
       try { await settings.rememberFundingPause?.(until); }

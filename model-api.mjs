@@ -28,7 +28,21 @@ const openaiFundingCodes = new Set([
   "organization_usage_limit_exceeded", "credit_balance_exhausted",
 ]);
 
-export async function callModel({provider, model, apiKey, systemPrompt, userPrompt, maxTokens = 8192,
+export class IncompleteModelReply extends Error {}
+
+function googleReply(data) {
+  const candidate = data?.candidates?.[0];
+  // Even parseable text can be a fragment. Only use the selected candidate's final answer.
+  const parts = candidate?.content?.parts;
+  if (candidate?.finishReason !== "STOP" || !Array.isArray(parts)) {
+    throw new IncompleteModelReply("Google did not finish the review.");
+  }
+  const text = parts.filter(p => !p?.thought && typeof p?.text === "string").map(p => p.text).join("");
+  if (!text.trim()) throw new IncompleteModelReply("Google returned no review text.");
+  return text;
+}
+
+export async function callModel({provider, model, apiKey, systemPrompt, userPrompt, maxTokens = 8192, thinkingLevel,
                                 signal, browser = false, fetcher = fetch}) {
   if (!Object.hasOwn(modelCatalog, provider) || !modelCatalog[provider].models.some(m => m.id === model)) {
     throw new Error("Choose a model in the current provider catalog.");
@@ -54,6 +68,7 @@ export async function callModel({provider, model, apiKey, systemPrompt, userProm
     headers["x-goog-api-key"] = apiKey;
     body = {systemInstruction:{parts:[{text:systemPrompt}]}, contents:[{role:"user",parts:[{text:userPrompt}]}],
       generationConfig:{maxOutputTokens:maxTokens}};
+    if (thinkingLevel) body.generationConfig.thinkingConfig = {thinkingLevel};
   }
   const response = await fetcher(url, {method:"POST", headers, body:JSON.stringify(body), signal});
   if (!response.ok) {
@@ -65,11 +80,18 @@ export async function callModel({provider, model, apiKey, systemPrompt, userProm
     }
     throw error;
   }
-  const data = await response.json();
+  let data;
+  try { data = await response.json(); }
+  catch (error) {
+    if (provider === "google" && error instanceof SyntaxError) {
+      throw new IncompleteModelReply("Google returned an unreadable response.");
+    }
+    throw error;
+  }
   let text;
   if (provider === "openai") text = data.choices?.[0]?.message?.content;
   else if (provider === "anthropic") text = data.content?.filter(b => b.type === "text").map(b => b.text).join("");
-  else text = data.candidates?.[0]?.content?.parts?.filter(b => !b.thought && typeof b.text === "string").map(b => b.text).join("");
+  else text = googleReply(data);
   if (typeof text !== "string" || !text.trim()) throw new Error("The provider returned no review text.");
   return text;
 }
