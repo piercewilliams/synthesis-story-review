@@ -8,6 +8,11 @@ const inputHashes={
 const rubricVersion="whole-article-2";
 const rubricHash="cf76db3c9327be84acda88e4517e1615962423adf372136bf16a33dea5bb5023";
 const captured="2026-12-03";
+// A browser opens compare.html at the editor root, whether the code is
+// bundled or loaded as modules. The command-line replay reads sibling files.
+const recordings = typeof document === "undefined"
+  ? new URL("./recordings/", import.meta.url)
+  : new URL("./evaluation/recordings/", document.URL);
 function reviewer(model,modelDigest) {
   const settings={contextTokens:32768,temperature:0,think:false,format:"json",stream:false,
     outputTokenLimit:"Ollama default (num_predict omitted)",modelDigest};
@@ -42,7 +47,7 @@ export async function readSavedReview(row,capture,load=fetchText) {
   const {draftId,draft,genre,assignment,source}=row;
   const input={draftId,draft,genre,assignment,source};
   if(!expected||await inputDigest(input)!==expected)throw new Error("This saved response belongs to a different draft or assignment.");
-  const raw=await load(new URL("./recordings/"+capture.filePrefix+draftId+".json",import.meta.url));
+  const raw=await load(new URL(capture.filePrefix+draftId+".json",recordings));
   if(await sha256(raw)!==capture.replies[draftId])throw new Error("The saved model response differs from the capture.");
   const reviewed=await readArticle(input,async()=>raw);
   const result=await serializeReview(input,reviewed,capture.reviewer,capturedRubric(capture));

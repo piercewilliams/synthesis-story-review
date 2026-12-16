@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { publicEditorAssets } from "./public-editor-assets.mjs";
 
 // The web editor has a calendar version independent of the CLI, plugins and scoring engine.
-export const editorRelease = "2026.12.15";
+export const editorRelease = "2026.12.16";
 let build;
 async function editorBuild() {
   const hash = createHash("sha256");

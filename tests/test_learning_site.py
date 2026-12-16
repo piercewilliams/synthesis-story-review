@@ -1,4 +1,5 @@
 """Check the informational site's links against what both installations ship."""
+import base64
 import hashlib
 import subprocess
 import json
@@ -34,6 +35,35 @@ class PageLinks(HTMLParser):
 
 
 class LearningSiteTest(unittest.TestCase):
+    def test_pages_start_without_a_script_waterfall_under_the_deployed_policy(self):
+        with tempfile.TemporaryDirectory() as temp:
+            out = Path(temp)
+            prepare(out, "00000000-0000-0000-0000-000000000000", "2", "test")
+            public = out / "public"
+            headers = (public / "_headers").read_text()
+            scripts = re.search(r"script-src ([^;]+);", headers).group(1).split()
+            expected = {"'self'", "https://challenges.cloudflare.com"}
+            for page in sorted(public.glob("*.html")):
+                with self.subTest(page=page.name):
+                    original = (ROOT / page.name).read_text()
+                    html = page.read_text()
+                    if page.name == "provenance.html":
+                        self.assertIn("script-src 'self';", html)
+                        self.assertIn('<script type="module" src="provenance-view.mjs">', html)
+                        self.assertNotIn("<style>", html)
+                        self.assertNotIn('<script type="module">', html)
+                        continue
+                    self.assertNotIn('<script type="module" src=', html)
+                    entries = re.findall(r'<script type="module" src="([^"]+)">', original)
+                    bodies = re.findall(r'<script type="module">(.*?)</script>', html, re.S)
+                    self.assertEqual(len(bodies), len(entries))
+                    for body in bodies:
+                        digest = base64.b64encode(hashlib.sha256(body.encode()).digest()).decode()
+                        expected.add("'sha256-" + digest + "'")
+                        self.assertNotIn(str(out.resolve()), body)
+                        self.assertNotIn(str(ROOT), body)
+            self.assertEqual(set(scripts), expected)
+
     def test_every_published_header_identifies_the_same_editor_and_plugin_access(self):
         with tempfile.TemporaryDirectory() as temp:
             out = Path(temp)
@@ -49,15 +79,23 @@ class LearningSiteTest(unittest.TestCase):
                 if page == "index.html":
                     self.assertIn(version, text.split('id="review-settings"')[1].split("</details>", 1)[0])
 
-    def test_public_pages_request_stylesheets_by_their_content_version(self):
+    def test_pages_embed_the_exact_styles_in_order_or_version_them_under_the_strict_policy(self):
         with tempfile.TemporaryDirectory() as temp:
             out = Path(temp)
             prepare(out, "00000000-0000-0000-0000-000000000000", "2", "test")
             public = out / "public"
             for page in public.glob("*.html"):
-                links = [urlsplit(link) for link in PageLinks(page.read_text()).links]
+                html = page.read_text()
+                links = [urlsplit(link) for link in PageLinks(html).links]
                 styles = [link for link in links if link.path.endswith(".css")]
-                self.assertIn("learn.css", [link.path for link in styles], page.name)
+                names = re.findall(r'<link rel="stylesheet" href="([^"]+)">', (ROOT / page.name).read_text())
+                self.assertIn("learn.css", names, page.name)
+                if page.name != "provenance.html":
+                    self.assertEqual(styles, [], page.name)
+                    self.assertEqual(re.findall(r"<style>(.*?)</style>", html, re.S),
+                                     [(ROOT / name).read_text() for name in names], page.name)
+                    continue
+                self.assertEqual([link.path for link in styles], names)
                 for style in styles:
                     with self.subTest(page=page.name, style=style.path):
                         digest = hashlib.sha256((public / style.path).read_bytes()).hexdigest()

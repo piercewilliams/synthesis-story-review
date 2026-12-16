@@ -13,7 +13,7 @@ Synthesis Story Review is an MIT-licensed editorial reviewer. The browser editor
 
 Write the failing test first for a change to the CLI, installer, distribution builder, website installation instructions or email Worker. Keep the CLI and its tests runnable with Python 3.9, including Apple’s system interpreter. Keep credentials, private deployment details and personal paths out of the public source and examples.
 
-From the repository root, run the relevant workflow commands. For the full Python, browser and service checks, install the locked Node dependencies before exercising article import, MCP or the browser.
+From the repository root, run the relevant workflow commands. Install Bun 1.4 or newer for the Pages packaging tests in the Python and browser suites. Install the locked Node dependencies before exercising article import, MCP or the browser.
 
 ~~~sh
 python3 -m unittest discover -s tests -v
