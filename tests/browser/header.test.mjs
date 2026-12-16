@@ -38,6 +38,11 @@ test("the editor and each guide identify the installed plugins without opening a
       assert.ok(await stamp.isVisible(),file);
       assert.equal(await stamp.innerText(),identity.version,file);
       assert.ok(await stamp.evaluate(node => node.scrollWidth <= node.clientWidth && node.getBoundingClientRect().right <= innerWidth), file);
+      const overhang = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      assert.ok(overhang <= 1, file + " extends past the viewport by " + overhang + "px");
+      if (file === "developers.html") {
+        assert.ok(await page.locator("pre").evaluate(el => el.scrollWidth <= el.clientWidth), "Read the full command in place");
+      }
       if (file === "index.html") {
         if (identity === publicSite) {
           // Check the first paint before the allowance arrives or the page scrolls.
