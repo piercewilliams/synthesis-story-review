@@ -523,6 +523,22 @@ test("a fact returned outside the list can identify a passage but cannot supply 
   assert.equal(reading.facts[0].proposal, undefined);
 });
 
+test("the editorial record preserves word ratings without inventing scores or exposing settings", async () => {
+  const {input, reply} = libraryStory;
+  const reading = await readArticle(input, async () => JSON.stringify(reply));
+  const record = editorialRecord(reading, {reviewer:{
+    model:"fixture",provider:"local",settings:{route:"private-setting"},token:"private-grant",
+  }});
+  assert.equal(record.version, reading.version);
+  assert.equal(record.editorVersion, null);
+  assert.deepEqual(record.reviewer, {provider:"local",model:"fixture"});
+  assert.equal(record.quality.average, null);
+  assert.deepEqual(record.quality.ratings.map(row => [row.id,row.rating,row.points]),
+    reading.profile.map(row => [row.id,row.rating,null]));
+  assert.doesNotMatch(JSON.stringify(record),/private-setting|private-grant/);
+  assert.equal(editorialRecord(reading).reviewer, null);
+});
+
 test("a single contextual call generates five exact word ratings and independent sourced findings", async () => {
   let calls = 0;
   const article = await readArticle({draft, source}, async request => {

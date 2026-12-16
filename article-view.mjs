@@ -14,6 +14,11 @@ function el(tag, text, name) {
 function button(label, name) {
   const b=el("button",label,name); b.type="button"; return b;
 }
+function focusAt(element) {
+  element.tabIndex = -1;
+  element.focus({preventScroll:true});
+  element.scrollIntoView({block:"start"});
+}
 function svgNode(tag, attrs, text) {
   const node=document.createElementNS("http://www.w3.org/2000/svg",tag);
   for(const [key,value] of Object.entries(attrs)) node.setAttribute(key,value);
@@ -667,11 +672,6 @@ function editingWorkflow(reading, textarea, onEdit, options, onUpdate) {
     onEdit(changes.length ? {fromPlan:true, revised:draft.text, change:changes.at(-1), changes, keptPassages:keptPassages()} :
       {restored:true, revised:draft.text, changes, keptPassages:keptPassages()});
   }
-  function focusAt(element) {
-    element.tabIndex = -1;
-    element.focus({preventScroll:true});
-    element.scrollIntoView({block:"start"});
-  }
   // A host editor commits the same decision to its native document. Keep both
   // histories together if a block was locked or edited since the review.
   let hostIssue = "";
@@ -985,9 +985,8 @@ export function showArticle(container, reading, textarea, onEdit, options = {}) 
       const choice = profile.querySelector('[data-axis="' + id + '"].quality-row');
       profile.open = true;
       choice.click();
-      const evidence = profile.querySelector(".quality-evidence");
-      evidence.tabIndex = -1;
-      evidence.focus();
+      // Centering a long source comparison can hide the score and its question.
+      focusAt(profile.querySelector(".quality-evidence"));
     }, previous, options.revision);
   const facts=el("details",null,"review-section fact-panel");
   const scoreVersion = el("p", "These scores describe the draft you submitted. Reread the revision when you finish editing.", "review-version");

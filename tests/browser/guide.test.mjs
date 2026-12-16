@@ -162,6 +162,40 @@ test("a first read shows change, keep and open reporting before a reporter choos
   }
 });
 
+test("a long source comparison opens at the rating heading on a phone and desktop", async t => {
+  const {browser,url}=await openSite(t,{},process.env.STORY_REVIEW_TEST_BROWSER==="webkit" ? webkit : chromium);
+  const {input}=libraryTrial;
+  const reply=structuredClone(libraryTrial.reply);
+  reply.facts[0].quote=reply.profile.find(row=>row.id==="clarity").quote;
+  reply.facts[0].evidence={paragraph:1,quote:input.source.text.split("\n\n")[0]};
+  for (const viewport of [{width:390,height:680},{width:1280,height:600}]) {
+    const page=await browser.newPage({viewport});
+    page.setDefaultTimeout(6000);
+    await page.route("**/api/review",route=>route.request().method()==="POST"
+      ? route.fulfill({json:{text:JSON.stringify(reply)}}) : route.continue());
+    await page.goto(url);
+    await page.locator("#content").fill(input.draft);
+    await page.locator("#source-name").fill(input.source.name);
+    await page.locator("#source-text").fill(input.source.text);
+    await page.getByRole("button",{name:"Review my draft",exact:true}).click();
+    const score=page.locator(".component-scores button[data-axis=clarity]");
+    if (viewport.width<500) await score.click();
+    else await score.press("Enter");
+    const panel=page.getByRole("region",{name:"Passage behind the rating"});
+    assert.equal(await panel.locator(".quality-source blockquote").innerText(),reply.facts[0].evidence.quote);
+    assert.ok(await panel.evaluate(el=>el.getBoundingClientRect().height>innerHeight));
+    assert.ok(await panel.evaluate(el=>document.activeElement===el));
+    for (const selector of ["h4",".quality-quote mark",".quality-source p"]) {
+      const box=await panel.locator(selector).boundingBox();
+      assert.ok(box.y>=0 && box.y+box.height<=viewport.height,selector+" at "+box.y+" on "+viewport.width);
+    }
+    if (process.env.STORY_REVIEW_TEST_SCREENSHOTS) {
+      await page.screenshot({path:join(process.env.STORY_REVIEW_TEST_SCREENSHOTS,"source-"+viewport.width+".png"),animations:"disabled"});
+    }
+    await page.close();
+  }
+});
+
 test("a reporter can confirm trial staffing while the attendance and future decision stay open", async t => {
   const phone = process.env.STORY_REVIEW_TEST_BROWSER === "webkit";
   const {browser, url} = await openSite(t, {}, phone ? webkit : chromium);

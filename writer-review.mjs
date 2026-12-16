@@ -816,9 +816,18 @@ export function currentFinding(note) {
   };
 }
 
-export function editorialRecord(reading) {
+export function editorialRecord(reading, {editorVersion, reviewer} = {}) {
   return {
     format: "slopcheck-editorial-record-1", version: reading.version,
+    editorVersion: typeof editorVersion === "string" && editorVersion.trim() ? editorVersion : null,
+    reviewer: typeof reviewer?.model === "string" && reviewer.model.trim()
+      ? {provider:typeof reviewer.provider === "string" ? reviewer.provider : null, model:reviewer.model}
+      : null,
+    ...(reading.profile ? {quality:{
+      average: reading.average ?? null,
+      ratings: reading.profile.map(({id,label,rating,points,paragraph}) =>
+        ({id,label,rating,points:points ?? null,paragraph})),
+    }} : {}),
     scope: reading.factCheckIncomplete ? "Fact check incomplete. Review outstanding claims against the named record."
       : "Compared only with the named reporting record. The editor decides whether it applies.",
     factCheckIncomplete: reading.factCheckIncomplete,

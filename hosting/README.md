@@ -66,6 +66,8 @@ Every page of the packaged site, the installed editor and the personal editor id
 
 Open **Review options** to see what the installation can fetch. The header lists the [enabled publisher plugins](../publisher-sources/README.md#connect-your-installation) and the versions the server expects. A logo alone gives the editor no subscriber access. A review keeps its original version line when saved, reopened or downloaded. Earlier records without a version say so.
 
+For an article with attached reporting, open **Review record** and choose **Download editorial record**. The JSON distinguishes the fingerprint of the submitted draft and reporting (`version`) from the editor and plugin versions (`editorVersion`). It includes the provider and model (`reviewer`) and the original ratings and average (`quality`). A missing editor version, reviewer or numeric score is recorded as `null`. A later edit does not change the original scores.
+
 A reporter can recognize the site their publication operates from any page. The header shows the installation name, its operator and a credit linking to Synthesis Story Review and the MIT license. The original name appears if you omit these settings.
 
 Keep a JSON file outside the source repository. For example:
