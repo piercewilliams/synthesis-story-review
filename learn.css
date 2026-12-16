@@ -227,6 +227,10 @@
   padding-top: 1.7rem;
   border-top: 1px solid var(--border);
 }
+.guide-section pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .reading-links, .scale-key {
   display: grid;
   grid-template-columns: 1fr 1fr;

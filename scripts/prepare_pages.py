@@ -1,5 +1,6 @@
 """Assemble a deployable Pages project with operator-owned, non-secret settings."""
 import argparse
+import base64
 import hashlib
 import os
 import re
@@ -21,6 +22,60 @@ PUBLIC = ("index.html", "estimate.html", "involvement.mjs", "involvement-view.mj
           "evaluation/recorded-pair.mjs", "evaluation/recordings/library-before.json", "evaluation/recordings/library-after.json",
           "draft-intake.mjs", "draft-links.mjs", "reporting-intake.mjs", "reporting-sources.mjs", "page-capture.mjs", "article-coverage.mjs", "material-view.mjs",
           "provenance.html", "provenance.mjs", "provenance-view.mjs")
+
+
+def browser_modules(public):
+    """Compile only the browser code a page can use without another fetch."""
+    # Only compile the curated public tree. The saved-review module is exclusive
+    # to installations with history enabled and is never served by Pages.
+    entries = ("app.js", "tutorial.mjs", "compare.mjs", "involvement-view.mjs")
+    bun = shutil.which("bun")
+    if not bun:
+        raise ValueError("Install Bun 1.4 or newer to build the public browser modules.")
+    with tempfile.TemporaryDirectory() as directory:
+        subprocess.run([bun, "--no-install", "build", *("./" + name for name in entries),
+                        "--target=browser", "--format=esm", "--minify", "--external=./saved-reviews.mjs",
+                        "--outdir=" + directory], cwd=public, stdout=subprocess.DEVNULL, check=True)
+        modules = {name: (Path(directory) / Path(name).with_suffix(".js")).read_text(encoding="utf-8")
+                   for name in entries}
+    # Pin the exact UTF-8 module bytes without granting arbitrary inline scripts.
+    headers = public / "_headers"
+    policy = headers.read_text(encoding="utf-8")
+    directive = "script-src 'self'"
+    if policy.count(directive) != 1:
+        raise ValueError("Missing or ambiguous browser script policy.")
+    hashes = [base64.b64encode(hashlib.sha256(body.encode()).digest()).decode() for body in modules.values()]
+    pinned = directive + "".join(f" 'sha256-{digest}'" for digest in hashes)
+    headers.write_text(policy.replace(directive, pinned), encoding="utf-8")
+    return modules
+
+
+def package_documents(public):
+    """Keep each startup path in one response, including render-blocking styles."""
+    styles = {css.name: css.read_text(encoding="utf-8") for css in public.glob("*.css")}
+    modules = browser_modules(public)
+    for name, body in {**styles, **modules}.items():
+        if not body.strip() or re.search(r"</(?:script|style)\b|<!--|\x00", body, re.I):
+            raise ValueError(f"Cannot embed {name} safely in a page.")
+
+    rewrites = []
+    for page in sorted(public.glob("*.html")):
+        html = page.read_text(encoding="utf-8")
+        if page.name == "provenance.html":
+            # The evidence checker has its own stricter script and style policy.
+            for name, css in styles.items():
+                version = hashlib.sha256(css.encode()).hexdigest()[:16]
+                html = html.replace(f'href="{name}"', f'href="{name}?v={version}"')
+        else:
+            for name, css in styles.items():
+                html = html.replace(f'<link rel="stylesheet" href="{name}">', f'<style>{css}</style>')
+            for name, js in modules.items():
+                html = html.replace(f'<script type="module" src="{name}"></script>', f'<script type="module">{js}</script>')
+        page.write_text(html, encoding="utf-8")
+        # Serve HTML filenames in place so sites mounted under a prefix retain it.
+        target = "/" if page.name == "index.html" else "/" + page.stem
+        rewrites.append(f"/{page.name} {target} 200")
+    (public / "_redirects").write_text("\n".join(rewrites) + "\n")
 
 
 def prepare(out, database_id, daily_limit, site_key, provider="", model="", scope="public", installation_config=None, involvement_profile=None):
@@ -58,19 +113,7 @@ def prepare(out, database_id, daily_limit, site_key, provider="", model="", scop
         encoding="utf-8")
     if not re.fullmatch(r"Public site · v\d{4}\.\d+\.\d+ · build [0-9a-f]{10} · No publisher plugins", stamp):
         raise ValueError("Cannot identify the public editor build.")
-    # Give each stylesheet revision a new browser cache key on the first visit after an update.
-    styles = {css.name: hashlib.sha256(css.read_bytes()).hexdigest()[:16] for css in public.glob("*.css")}
-    # Pages normally redirects HTML filenames to root-relative URLs. Serve the
-    # canonical asset in place so a site mounted at /slopcheck/ retains its prefix.
-    rewrites = []
-    for page in sorted(public.glob("*.html")):
-        html = page.read_text(encoding="utf-8")
-        for name, version in styles.items():
-            html = html.replace(f'href="{name}"', f'href="{name}?v={version}"')
-        page.write_text(html, encoding="utf-8")
-        target = "/" if page.name == "index.html" else "/" + page.stem
-        rewrites.append(f"/{page.name} {target} 200")
-    (public / "_redirects").write_text("\n".join(rewrites) + "\n")
+    package_documents(public)
     for name in ("editorial-rubric.json", "writer-review.mjs", "article-review.mjs", "article-edits.mjs", "reporting-sources.mjs", "model-api.mjs", "game-listings.mjs", "article-coverage.mjs"):
         shutil.copyfile(ROOT / name, out / name)
     shutil.copytree(ROOT / "functions", out / "functions")
