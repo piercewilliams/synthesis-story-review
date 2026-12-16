@@ -25,6 +25,16 @@
     #elapsed { max-width: 8rem; }
     textarea:read-only, input:disabled, select:disabled { background: #f2f1ec; color: #444; }
     #before-note { margin-top: .4rem; }
+    a { color: #24553b; text-underline-offset: .16em; }
+    #trial { border-top: 1px solid #a3b2a8; margin-top: 2rem; }
+    #trial h3 { margin: 0 0 .6rem; }
+    #trial-totals { background: white; border: 1px solid #b2c7ba; padding: 1rem; }
+    #trial-totals dl { margin: 0 0 1rem; }
+    #trial-totals dl:last-child { margin-bottom: 0; }
+    #trial-totals dl div { display: flex; gap: .8rem; justify-content: space-between; border-top: 1px solid #e3e9e5; padding: .3rem 0; }
+    #trial-totals dd { font-weight: 650; font-variant-numeric: tabular-nums; margin: 0; text-align: right; overflow-wrap: anywhere; }
+    input::file-selector-button { font: inherit; color: inherit; min-height: 2.75rem; }
+    #trial-status { overflow-wrap: anywhere; }
     [role="status"] { min-height: 1.5em; }
     @media print { button, [role="status"], .screen { display: none; } body { padding: 0; } label { break-after: avoid; } }
   </style>
@@ -35,6 +45,7 @@
     <h1>Watch a reporter try a first review</h1>
     <p>Keep this worksheet on your screen. Ask the reporter to choose a story and reporting they have permission to submit to Story Review. You’re testing the tool. The reporter decides what belongs in the story.</p>
     <p>Use a trial number and paraphrase the answers. Leave out names, article text and private reporting. Download your notes before closing this tab.</p>
+    <p class="help">Start each visit in a fresh tab. <a href="#trial">Combine results from several visits</a></p>
   </header>
   <section aria-labelledby="before">
     <h2 id="before">Before they open the review</h2>
@@ -51,7 +62,14 @@
     <h2 id="observe">The first decision after the review opens</h2>
     <p>Ask the reporter to try the editor. Let them start where they like. If they ask for help, give it and note where they needed it. Keeping a passage counts as a decision.</p>
     <label for="outcome">Could they explain what they would change, keep or check?</label>
-    <select id="outcome"><option value="">Unrecorded</option><option value="alone">Yes, unaided</option><option value="helped">Yes, after help</option><option value="none">Review opened, no decision</option><option value="no-review">They could not reach a review</option></select>
+    <select id="outcome">
+      <option value="">Unrecorded</option>
+      <option value="alone">Yes, unaided</option>
+      <option value="helped">Yes, after help</option>
+      <option value="none">Review opened, no decision</option>
+      <option value="no-review">They could not reach a review</option>
+      <option value="unknown">Visit started, outcome unknown</option>
+    </select>
     <p class="help" id="timing-help">If you time the session, start when the review appears. Choose an outcome above when the reporter explains a decision. You can also enter seconds you timed yourself.</p>
     <button type="button" id="start" aria-describedby="timing-help">Start timer when review appears</button>
     <label for="elapsed">Seconds to the first decision</label>
@@ -69,6 +87,15 @@
     <label for="reaction">How did the five scores affect their decision, if at all?</label>
     <p class="help" id="reaction-help">Ask which passage explains their reaction. They may have stuck with their first choice or relied on a source check instead. Leave this blank if they didn’t see the scores.</p>
     <textarea id="reaction" rows="2" aria-describedby="reaction-help"></textarea>
+    <label for="effect">What part did the scores play in the reporter’s first decision?</label>
+    <p class="help" id="effect-help">Use the reporter’s own account. Leave this blank if they didn’t say. A different edit alone can’t tell us why they changed their mind.</p>
+    <select id="effect" disabled aria-describedby="effect-help">
+      <option value="">Not recorded</option>
+      <option value="changed">Changed their choice</option>
+      <option value="unchanged">Kept their choice</option>
+      <option value="unsure">They were unsure</option>
+      <option value="unseen">They didn’t see the scores</option>
+    </select>
     <p>If it fits the story, ask the reporter to cut or move a paragraph and check one claim against the reporting.</p>
     <label for="change">What would they change? Did the edit preserve the facts?</label>
     <textarea id="change" rows="2"></textarea>
@@ -81,6 +108,10 @@
     <p>The desk observation stays with you. If the review never opened, the download keeps the initial note and any trouble the reporter encountered. It leaves out answers about the review.</p>
     <button type="button" class="primary" id="save">Download desk observation</button>
     <p role="status" id="save-status"></p>
+    <h3>One result for the trial</h3>
+    <p id="result-help">Choose what happened above, including a visit where the review never opened. This separate file contains the outcome, any decision time and the answer you selected about the scores. A random code keeps repeat downloads from counting twice. Keep the file with the trial team.</p>
+    <button type="button" id="save-result" disabled aria-describedby="result-help">Download result without notes</button>
+    <p role="status" id="result-status"></p>
   </section>
   <section aria-labelledby="test">
     <h2 id="test">A suggestion for the maintainers</h2>
@@ -92,10 +123,23 @@
     <button type="button" id="export-suggestion" disabled>Download cleared suggestion</button>
     <p role="status" id="suggestion-status"></p>
   </section>
+  <section id="trial" aria-labelledby="trial-title">
+    <h2 id="trial-title">Combine results from several visits</h2>
+    <p>Select one result file per visit. Include interruptions and visits where the review never opened. Each selection replaces the previous summary. This tab reads the files offline. The summary contains only totals and timing.</p>
+    <label for="results">Choose session results (.json)</label>
+    <input type="file" id="results" multiple accept=".json,application/json" aria-describedby="trial-status">
+    <p role="status" id="trial-status"></p>
+    <div id="trial-totals" hidden></div>
+    <button type="button" class="primary" id="save-totals" disabled>Download trial summary</button>
+    <button type="button" id="clear-totals" disabled>Clear trial summary</button>
+  </section>
 </main>
 <script>
   const field = id => document.getElementById(id);
   const outcome = field("outcome");
+  const effect = field("effect");
+  const hasDecision = value => value === "alone" || value === "helped";
+  const hasReview = value => hasDecision(value) || value === "none";
   const elapsed = field("elapsed");
   const start = field("start");
   const initial = field("initial");
@@ -118,9 +162,11 @@
   });
   outcome.addEventListener("change", () => {
     if (outcome.value) lockInitial();
-    for (const control of findings) control.disabled = outcome.value === "no-review";
-    field("decision").disabled = ["none", "no-review"].includes(outcome.value);
-    const decision = ["alone", "helped"].includes(outcome.value);
+    for (const control of findings) control.disabled = Boolean(outcome.value) && !hasReview(outcome.value);
+    field("decision").disabled = Boolean(outcome.value) && !hasDecision(outcome.value);
+    const decision = hasDecision(outcome.value);
+    effect.disabled = !decision;
+    field("save-result").disabled = !outcome.value;
     elapsed.disabled = !decision;
     if (decision && startedAt !== null) {
       elapsed.value = Math.round((performance.now() - startedAt) / 1000);
@@ -134,8 +180,8 @@
       : (outcome.value ? "No time to a decision will be reported." : "");
   });
 
-  function download(name, text) {
-    const url = URL.createObjectURL(new Blob([text + "\n"], {type: "text/plain;charset=utf-8"}));
+  function download(name, text, type = "text/plain") {
+    const url = URL.createObjectURL(new Blob([text + "\n"], {type: type+";charset=utf-8"}));
     const link = document.createElement("a");
     link.href = url;
     link.download = name;
@@ -147,17 +193,18 @@
     const answer = id => field(id).value.trim() || "Unrecorded";
     const choice = select => select.selectedOptions[0].textContent;
     const time = elapsed.disabled
-      ? (outcome.value ? "No decision observed" : "Unrecorded")
+      ? (outcome.value && outcome.value !== "unknown" ? "No decision observed" : "Unrecorded")
       : (elapsed.value === "" ? "Unrecorded" : elapsed.value + " seconds");
     const entries = [
       ["Session label", answer("session")], ["Device", choice(field("device"))],
       ["Before the review", answer("initial")],
       ["Review outcome", choice(outcome)], ["Time to first decision", time]
     ];
-    if (outcome.value !== "no-review") entries.push(
+    if (!outcome.value || hasReview(outcome.value)) entries.push(
       ["Where the passage appeared", choice(field("passage"))], ["Taps or clicks to the passage", answer("actions")],
       ["Decision and reason", field("decision").disabled ? "No decision observed" : answer("decision")],
       ["Reaction to the five scores", answer("reaction")],
+      ...(!effect.disabled ? [["Effect reported by the writer", choice(effect)]] : []),
       ["Change and factual accuracy", answer("change")], ["Keep", answer("keep")],
       ["Miss or disputed rating", answer("miss")]
     );
@@ -183,6 +230,134 @@
     if (permission.value !== "yes" || !suggestion.value.trim()) return;
     download("cleared-story-review-suggestion.txt", suggestion.value.trim());
     field("suggestion-status").textContent = "Downloaded the cleared text. You choose whether to send it.";
+  });
+
+  // A tab represents one visit. A corrected download keeps the same code.
+  const visit = crypto.randomUUID();
+  const format = "story-review-trial/1";
+  const resultStatus = field("result-status");
+  for (const control of [outcome, elapsed, effect]) {
+    control.addEventListener("input", () => { resultStatus.textContent = ""; });
+  }
+  field("save-result").addEventListener("click", () => {
+    if (!outcome.value || !elapsed.reportValidity()) return;
+    const seconds = elapsed.disabled || elapsed.value === "" ? null : elapsed.valueAsNumber;
+    if (seconds !== null && !Number.isSafeInteger(seconds)) {
+      resultStatus.textContent = "Enter a whole number of seconds or leave the time blank.";
+      return;
+    }
+    const record = {format, visit, outcome:outcome.value, seconds, effect:effect.disabled ? "" : effect.value};
+    download("trial-result-"+visit.slice(0,8)+".json", JSON.stringify(record), "application/json");
+    resultStatus.textContent = "Downloaded one result. Your notes and any example remain separate.";
+  });
+
+  const files = field("results");
+  const totals = field("trial-totals");
+  const trialStatus = field("trial-status");
+  const saveTotals = field("save-totals");
+  const clearTotals = field("clear-totals");
+  let summary = "";
+
+  async function readVisit(file) {
+    // Never parse narrative exports or display text from a selected file.
+    if (file.size > 2048) return null;
+    const row = JSON.parse(await file.text());
+    if (!row || row.format !== format || Object.keys(row).length !== 5 ||
+        typeof row.visit !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(row.visit) ||
+        !["alone","helped","none","no-review","unknown"].includes(row.outcome) ||
+        !["","changed","unchanged","unsure","unseen"].includes(row.effect) ||
+        !(row.seconds === null || (Number.isSafeInteger(row.seconds) && row.seconds >= 0)) ||
+        (!hasDecision(row.outcome) && (row.seconds !== null || row.effect !== ""))) return null;
+    return row;
+  }
+
+  function showSummary(visits) {
+    const decisions = visits.filter(row => hasDecision(row.outcome));
+    const times = decisions.map(row => row.seconds).filter(s => s !== null).sort((a,b) => a-b);
+    const count = key => visits.filter(row => row.outcome === key).length;
+    const responses = key => decisions.filter(row => row.effect === key).length;
+    const timing = [["Timed decisions", times.length+" of "+decisions.length]];
+    if (times.length) {
+      const middle = Math.floor(times.length/2);
+      const median = times.length%2 ? times[middle] : times[middle-1]/2 + times[middle]/2;
+      timing.push(["Median", median+(median === 1 ? " second" : " seconds")]);
+    }
+    // Build the screen and the note-free download from the same counts.
+    const sections = [
+      ["First visits", [["Visits attempted", visits.length], ["Review opened", decisions.length+count("none")],
+        ["No review", count("no-review")], ["Outcome unknown", count("unknown")]]],
+      ["First decision", [["Unaided", count("alone")], ["After help", count("helped")], ["No decision after opening", count("none")]]],
+      ["Time to first decision", timing],
+      ["How reporters described the scores’ role in their decision", [
+        ["Changed their choice", responses("changed")], ["Kept their choice", responses("unchanged")],
+        ["Unsure", responses("unsure")], ["Didn’t see the scores", responses("unseen")], ["Not recorded", responses("")]]]
+    ];
+    const report = ["Synthesis Story Review — first visits"];
+    for (const [heading, rows] of sections) {
+      const title = document.createElement("h3");
+      title.textContent = heading;
+      const list = document.createElement("dl");
+      report.push("", heading);
+      for (const [label, value] of rows) {
+        const pair = document.createElement("div");
+        const term = document.createElement("dt");
+        const definition = document.createElement("dd");
+        term.textContent = label;
+        definition.textContent = value;
+        pair.append(term,definition);
+        list.append(pair);
+        report.push(label+": "+value);
+      }
+      totals.append(title,list);
+    }
+    summary = report.join("\n");
+    totals.hidden = false;
+    saveTotals.disabled = false;
+  }
+
+  let selection = 0;
+  function resetSummary() {
+    selection++;
+    summary = "";
+    totals.replaceChildren();
+    totals.hidden = true;
+    trialStatus.textContent = "";
+    saveTotals.disabled = true;
+    clearTotals.disabled = !files.files.length;
+  }
+  files.addEventListener("change", async () => {
+    resetSummary();
+    const batch = selection;
+    const chosen = Array.from(files.files);
+    if (!chosen.length) return;
+    trialStatus.textContent = "Checking the selected files…";
+    const visits = new Map();
+    for (const [index, file] of chosen.entries()) {
+      const row = await readVisit(file).catch(() => null);
+      if (selection !== batch) return;
+      if (!row) {
+        trialStatus.textContent = "File "+(index+1)+" is not a valid result. Choose only session results from this worksheet. No files were counted.";
+        return;
+      }
+      const prior = visits.get(row.visit);
+      if (prior && (prior.outcome !== row.outcome || prior.seconds !== row.seconds || prior.effect !== row.effect)) {
+        trialStatus.textContent = "Two different results for one visit ("+row.visit.slice(0,8)+"). Select only the correct copy with the other results.";
+        return;
+      }
+      visits.set(row.visit, row);
+    }
+    showSummary([...visits.values()]);
+    trialStatus.textContent = visits.size+" "+(visits.size === 1 ? "visit" : "visits")+" counted."+
+      (chosen.length > visits.size ? " Duplicate copies were left out." : "");
+  });
+  clearTotals.addEventListener("click", () => {
+    files.value = "";
+    resetSummary();
+    files.focus();
+    trialStatus.textContent = "Summary cleared. Your worksheet entries are unchanged.";
+  });
+  saveTotals.addEventListener("click", () => {
+    if (summary) download("story-review-trial-summary.txt", summary);
   });
 </script>
 </body></html>
