@@ -83,7 +83,12 @@ const scheduleTime = new RegExp("\\b(?:(?:opens?|closes?|leaves?|departs?|arrive
   + "|\\b" + scheduleActivity + "\\s+(?:from|between)\\s+" + bareHour + "\\s+(?:to|until|and)\\s+" + bareHour + endOfHour
   + "|\\bfrom\\s+" + bareHour + "\\s+until\\s+" + bareHour + endOfHour, "iu");
 const scheduleTerms = /\b(?:hours of operation|business hours|open(?:s|ing)?|clos(?:e[sd]?|ing|ure)|all day|all night|around the clock|cancelled|canceled|suspended)\b|24\/7/iu;
-const integerWord = "one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred";
+const integers = {
+  one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,
+  eleven:11,twelve:12,thirteen:13,fourteen:14,fifteen:15,sixteen:16,seventeen:17,eighteen:18,nineteen:19,
+  twenty:20,thirty:30,forty:40,fifty:50,sixty:60,seventy:70,eighty:80,ninety:90,hundred:100
+};
+const integerWord = Object.keys(integers).join("|");
 const amountWord = "a|an|half|" + integerWord;
 const durationAmount = new RegExp("\\b(?:\\d+(?:[.,]\\d+)?|(?:" + amountWord + ")(?:[ -](?:" + amountWord + "))*)[ -]+(?:(?:extra|additional|more|fewer|working|business)[ -]+)?(?:seconds?|minutes?|hours?|days?|weeks?)\\b", "giu");
 // An opening hour may be recorded as the time a person unlocks a building.
@@ -434,7 +439,8 @@ const recordTitles = {
 
 // An explicit gap in a tally is neither a confirmation nor a contrary count.
 // Check the whole source sentence, not an excerpt clipped before a qualifier.
-const leadingCount = new RegExp("^(?:\\d+(?:,\\d{3})*|(?:" + integerWord + ")(?:[- ](?:" + integerWord + ")){0,3})\\s+", "iu");
+const integerText = "(?:\\d+(?:,\\d{3})*|(?:" + integerWord + ")(?:[- ](?:" + integerWord + ")){0,3})";
+const leadingCount = new RegExp("^" + integerText + "\\s+", "iu");
 const missingTally = /^the (?:number|count) of ([\p{L}-]+(?: [\p{L}-]+){0,3}) (?:is|was|remains) (?:unknown|not recorded|not known|unavailable)\.?$/iu;
 function unknownCount(claim, evidence) {
   const count = leadingCount.exec(claim);
@@ -449,6 +455,33 @@ function unknownCount(claim, evidence) {
     const unit = subject.slice(0,limit[1].length);
     if (unit.toLowerCase() !== limit[1].toLowerCase() || !/^(?:\s|[,.!]|$)/u.test(subject.slice(unit.length))) continue;
     return unit;
+  }
+}
+
+// A tally of repeat entries and a count of people can have the same numeral.
+// Bind both units to that numeral, and read past a clipped source quotation.
+const headcount = new RegExp("\\b(" + integerText + ") (?:distinct |different |unique |individual )?(?:people|visitors|attendees|guests|residents)(?=[\\s.,!?]|$)", "iu");
+const entryCount = new RegExp("\\b(" + integerText + ") (?:gate entries|entries|visits|admissions|check-ins|trips through the (?:door|gate|turnstile))\\b", "iu");
+const includesReturns = /^[, ]+including (?:repeat (?:visits|entries|check-ins|admissions)|return visits|(?:anyone|people|visitors) who (?:came back in|returned|re-entered))\b/iu;
+const uncertainTally = /\?|\b(?:no|never|not|if|would|might|could|target|goal|forecast|projection|projected|expect(?:ed)?|up to|at (?:most|least)|(?:more|fewer|less) than)\b|n[’']t\b/iu;
+function countValue(text) {
+  if (/^\d/u.test(text)) return Number(text.replaceAll(",",""));
+  return text.toLowerCase().split(/[ -]/u).reduce((n,w)=>w==="hundred" ? n*100 : n+integers[w],0);
+}
+function repeatEntryLimit(claim, evidence, record) {
+  const people = headcount.exec(claim);
+  if (!evidence || !people || people.index !== 0 || uncertainTally.test(claim) || headcount.test(record)) return;
+  const value = countValue(people[1]);
+  if (!Number.isSafeInteger(value) || value < 1) return;
+  for (const {segment} of sentences(evidence.context)) {
+    const quote = segment.trim();
+    if (!quote.includes(evidence.quote) && !evidence.quote.includes(quote)) continue;
+    const tally = entryCount.exec(quote);
+    if (!tally || !evidence.quote.includes(tally[0]) || countValue(tally[1]) !== value) continue;
+    if (uncertainTally.test(quote) || !includesReturns.test(quote.slice(tally.index+tally[0].length))) continue;
+    return {evidence:{...evidence,quote}, value,
+      reason:"The tally records " + tally[0] + ". A visitor who returned could count more than once.",
+      action:"Use the figure for entries or check how many distinct visitors came."};
   }
 }
 
@@ -561,27 +594,38 @@ function accessLimit(sentence,anchor,nearby,record) {
     action:"How many of the " + measure[1] + " " + measure[2] + " were " + group + "? Check that figure against the policy’s goal before judging its success."};
 }
 
+function endorsesHeadcount(sentence,entry) {
+  if (!entry || /\b(?:instead of|rather than)\b/iu.test(sentence)) return false;
+  const people = headcount.exec(sentence);
+  return (people && countValue(people[1]) === entry.value) ||
+    /\b(?:keep|use|retain|preserve) (?:the |this |that )?(?:current |original )?(?:number|figure|headcount|sentence|lead|wording)\b/iu.test(sentence) ||
+    (declaresKnowledge.test(sentence) && /\b(?:attendance|headcount)\b/iu.test(sentence));
+}
+
 export function adviceLimit(passage,words,lines,facts,records) {
-  if (!words || !passage || records.length !== 1) return;
+  if (!words || !passage) return;
+  const entry = facts.find(f => f.entryLimit && overlaps(f,passage))?.entryLimit;
+  if (!entry && records.length !== 1) return;
   const line = lines[passage.paragraph - 1];
   if (!line) return;
-  const nearby = facts.filter(f => f.proposal?.kind === "supported" && f.evidence?.name === records[0].name &&
+  const nearby = records.length !== 1 ? [] : facts.filter(f => f.proposal?.kind === "supported" && f.evidence?.name === records[0].name &&
     f.start >= line.start && f.end <= line.start + line.text.length);
   const cited = nearby.filter(f => overlaps(f,passage));
-  if (!cited.length) return;
+  if (!entry && !cited.length) return;
   let limit;
   const parts = [];
   for (const {segment} of sentences(words)) {
     let issue;
     if (!cautiousAdvice.test(segment)) {
-      for (const fact of cited) {
+      if (endorsesHeadcount(segment,entry)) issue = entry;
+      else for (const fact of cited) {
         issue = scheduleLimit(segment,fact,nearby,records[0].text) ?? accessLimit(segment,fact,nearby,records[0].text);
         if (issue) break;
       }
     }
     if (issue) {
       limit ??= issue;
-      parts.push(issue.reason);
+      if (!parts.includes(issue.reason)) parts.push(issue.reason);
     } else parts.push(segment.trim());
   }
   if (limit) return {...limit, text:parts.join(" ")};
@@ -844,8 +888,16 @@ export async function recordFindings(draft, record, reply, draftLines = paragrap
         }
       }
       const inferredTiming = timingAdvice(passage.quote);
-      const unit = ["supported","contradicted","unconfirmed"].includes(raw.kind) && unknownCount(passage.quote,evidence);
-      if (unit) {
+      const quantity = ["supported","contradicted","unconfirmed"].includes(raw.kind);
+      const entry = quantity && repeatEntryLimit(passage.quote,evidence,source?.text);
+      const unit = quantity && unknownCount(passage.quote,evidence);
+      if (entry) {
+        note.kind = "unconfirmed";
+        note.countLimit = true;
+        note.entryLimit = entry;
+        note.reason = entry.reason;
+        note.evidence = entry.evidence;
+      } else if (unit) {
         note.kind = "unconfirmed";
         note.countLimit = true;
         note.reason = "The record leaves the number of " + unit + " open. Can you verify that figure with a separate tally?";

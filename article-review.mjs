@@ -445,7 +445,7 @@ export async function readArticle(input, analyze) {
         row.nextStep = "Say when the discussion is scheduled. Give a decision date if you can confirm it.";
       } else if (fact.countLimit) {
         row.reason = fact.reason;
-        row.nextStep = "Report what the tally counts or check the figure against a separate record.";
+        row.nextStep = fact.entryLimit?.action ?? "Report what the tally counts or check the figure against a separate record.";
       } else {
         row.nextStep = "Compare the highlighted claim with your reporting before keeping this wording.";
       }
@@ -540,7 +540,7 @@ export async function readArticle(input, analyze) {
       const paragraph = 1+opening.findIndex(line=>concern.start >= line.start && concern.end <= line.start+line.text.length);
       const advice = concern === comparison
         ? {direction:"Give the figures behind this comparison.", reason:"Keep the broader claim if you can show how the figures support it."}
-        : {direction:"Check this claim against your reporting before publishing.", reason:concern.reason};
+        : {direction:concern.entryLimit?.action ?? "Check this claim against your reporting before publishing.", reason:concern.reason};
       const [question] = editorialPlan([{kind:"report", paragraph, quote:concern.quote, ...advice}],lines);
       if (question) plan.unshift(question);
     }
