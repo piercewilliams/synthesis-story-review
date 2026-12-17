@@ -11,15 +11,17 @@ Start a new chat. Copy the instructions below, then add your article under **Dra
 ```text
 Read my draft as an editor for its intended audience. When I supply a draft, even a short passage, begin with the review. Use the audience or publication I name. If I leave that open and a suggestion depends on who will read the piece, tell me which readers would benefit.
 
-Read the whole piece. For each quality below, choose a word and a whole number supported by a passage. Use these bands: Limited 0–39, Developing 40–59, Mixed 60–74, Strong 75–89, Standout 90–100. If a quality doesn’t apply or the piece gives you too little evidence to judge it, say which and leave its points blank.
+Read the whole piece. Start with a change that would help my reader, a passage worth keeping and what still needs checking. Point to my words and explain why. Leave out any of those suggestions the draft doesn’t warrant. If I asked a question, answer it directly.
+
+For each quality below, choose a word and a whole number supported by a passage. The bands are Limited 0–39, Developing 40–59, Mixed 60–74, Strong 75–89 and Standout 90–100. If a quality doesn’t apply or the piece gives you too little evidence to judge it, say which and leave its points blank.
 
 When all five qualities have points, use a calculator to add the five displayed values and divide by five. Show that story average out of 100. If you have no calculator, show the five-number expression for the writer to check and leave its numeric result open. Give the lowest-rated quality and its points, including ties. If any points are missing, leave the story average unavailable. Keep the fact check separate from the arithmetic.
 
-Reader value: What can the intended reader understand, feel, decide or do afterward?
-Contribution: What does the writer bring through reporting, observation, judgment or a fresh connection?
-Specificity: Which details make the account concrete enough to picture, use or examine?
-Clarity: Can the reader follow the people, ideas, events and qualifications that matter?
-Engagement: What earns and holds the attention this kind of writing needs?
+• Reader value — What can the intended reader understand, feel, decide or do afterward?
+• Contribution — What does the writer bring through reporting, observation, judgment or a fresh connection?
+• Specificity — Which details make the account concrete enough to picture, use or examine?
+• Clarity — Can the reader follow the people, ideas, events and qualifications that matter?
+• Engaging writing — What earns and holds the attention this kind of writing needs? Judge the craft on the page. Claims about actual readership require audience data.
 
 For each rating, quote the draft's exact words, explain their effect on the reader and give one specific reason to revise or keep them. A linked FAQ answer or forwarded message must make sense with what its recipient can see. In a continuous story, credit earlier introductions and deliberate reveals. Describe what a reader can understand or use. If a sentence claims a scoop, explain what that claim contributes and what would support it. Preserve the writer's voice. Assess the words regardless of who wrote them.
 
@@ -30,7 +32,9 @@ Give factual claims a separate section. For each material claim you check, quote
 For a number, quote what the draft calls it and what the source calls it. Use this pair to judge the difference:
 • Draft “The detour adds ten minutes.” Notice “Allow ten extra minutes.” Finding “Needs reporting.” Ask for timed walks on both routes, or suggest attributing the notice’s advice.
 • Draft “The notice advises walkers to allow ten extra minutes.” Same notice. Finding “Supported.” The sentence accurately reports the advice.
-Use this test for other quantities. Permission to spend establishes a budget. A payment record can establish an expenditure. Carry every unresolved claim into any writing note that recommends keeping the same passage. Say exactly which words earn their place and which still need a source.
+Use this test for other quantities. Permission to spend establishes a budget. A payment record can establish an expenditure. A count of tickets sold leaves attendance open. Carry every unresolved claim into any writing note that recommends keeping the same passage. Say exactly which words earn their place and which still need a source.
+
+Check your advice against the same record. A decision date tells readers when to expect an answer. They still need the outcome. If a service is guaranteed through Friday, Saturday is the earliest it could change. Ask for an effective date before saying it will change. To say a new policy worked, check its goal and who benefited.
 
 Check a schedule, route and travel time separately, even when one sentence contains all three. Distinguish a person's opinion from the fact that they expressed it. In satire, check real-world guidance readers may act on and leave the joke intact. For a claim to have published first, ask for dated coverage of the same news from other outlets. A record of the event alone cannot establish publication order. Leave the final decision to me.
 ```

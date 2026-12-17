@@ -84,8 +84,13 @@ class InstallationCopyTests(unittest.TestCase):
         self.assertIn("platforms/claude-project.md#instructions-to-copy", self.html)
         self.assertIn("## Instructions to copy", guide)
         prompt = guide.split("## Instructions to copy", 1)[1].split("```text", 1)[1].split("```", 1)[0]
-        for label in ("Reader value", "Contribution", "Specificity", "Clarity", "Engagement"):
-            self.assertIn(label + ":", prompt)
+        self.assertEqual(re.findall(r"^• ([^\n]+?) — ", prompt, re.M),
+                         ["Reader value", "Contribution", "Specificity", "Clarity", "Engaging writing"])
+        self.assertIn("audience data", prompt)
+        self.assertNotIn("Engagement:", prompt)
+        self.assertIn("worth keeping", prompt)
+        self.assertIn("what still needs checking", prompt)
+        self.assertIn("decision date", prompt)
         self.assertIn("quote the draft's exact words", prompt)
         self.assertIn("Give factual claims a separate section", prompt)
         for band in ("Limited 0–39", "Developing 40–59", "Mixed 60–74", "Strong 75–89", "Standout 90–100"):

@@ -1,4 +1,4 @@
-import { paragraphs, locate, citationRecord, parsedReview, draftFindings, recordFindings, decisionEvidenceInstruction, uncheckedLeadComparison, uncheckedDecisionPromises, checkPublicationPriority, checkCaptionFrequency, UnreadableReview } from "./writer-review.mjs";
+import { paragraphs, locate, citationRecord, adviceLimit, parsedReview, draftFindings, recordFindings, decisionEvidenceInstruction, uncheckedLeadComparison, uncheckedDecisionPromises, checkPublicationPriority, checkCaptionFrequency, UnreadableReview } from "./writer-review.mjs";
 import { gameIndex } from "./game-listings.mjs";
 import { checkedReporting, reportingInput, reportingRecords } from "./reporting-sources.mjs";
 import { ballotInvitation, ballotLimits, ballotNextStep, checkedCoverage, coverageLength, passageScope } from "./article-coverage.mjs";
@@ -22,7 +22,7 @@ function endorsesWording(text) {
 export function ratingDecision(row) {
   const level = ratings.indexOf(row.rating);
   if (row.nextStep) {
-    if (level >= 3 && needsReporting(row.relatedFact)) return {kind:"more-evidence",label:"Check the claim",text:row.nextStep};
+    if (row.adviceNeedsReporting || (level >= 3 && needsReporting(row.relatedFact))) return {kind:"more-evidence",label:"Check the claim",text:row.nextStep};
     if (level < 0) return {kind:"more-evidence", label:"What would help", text:row.nextStep};
     if (level >= 3) return {kind:"keep", label:"Worth keeping", text:row.nextStep};
     return {kind:"edit", label:"An edit to consider", text:row.nextStep};
@@ -431,6 +431,7 @@ export async function readArticle(input, analyze) {
   const comparison = checkReporting ? uncheckedLeadComparison(lines, facts) : null;
   if (comparison) facts.unshift(comparison);
   if (checkReporting) facts.push(...uncheckedDecisionPromises(lines,facts,records));
+  const overstatement = (passage,words) => checkReporting && adviceLimit(passage,words,lines,facts,records);
   const overlappingFact = passage => {
     const matches = facts.filter(f => passage.start < f.end && f.start < passage.end);
     return matches.find(needsReporting) ?? matches[0];
@@ -452,6 +453,16 @@ export async function readArticle(input, analyze) {
     if (fact?.countLimit && row.start === fact.start && row.end === fact.end) {
       if (assertsCountVerdict(row.reason)) row.reason = fact.reason;
       if (assertsCountVerdict(row.nextStep)) row.nextStep = "Check the tally before stating this figure.";
+    }
+    const explanation = overstatement(row,row.reason);
+    if (explanation) {
+      row.reason = explanation.text;
+      if (/^keep(?: it)?[.!]?$/iu.test(row.nextStep)) row.nextStep = explanation.action;
+    }
+    const instruction = overstatement(row,row.nextStep);
+    if (instruction) {
+      row.nextStep = instruction.action;
+      row.adviceNeedsReporting = true;
     }
   }
   const notes = craft.findings.filter(note => !note.kind && (note.category === "reader-context" || !overlappingFact(note)))
@@ -489,6 +500,17 @@ export async function readArticle(input, analyze) {
     // Keep a useful edit, but never repeat a verdict the evidence cannot give.
     if (limit && (assertsCountVerdict(edit.direction) || assertsCountVerdict(edit.replacement))) return false;
     if (limit && assertsCountVerdict(edit.reason)) edit.reason = limit.reason;
+    const unsafe = overstatement(edit,edit.replacement) || overstatement(edit,edit.direction);
+    if (unsafe && edit.kind !== "move") {
+      edit.kind = "report";
+      edit.direction = unsafe.action;
+      edit.reason = unsafe.reason;
+      delete edit.replacement;
+    } else {
+      if (unsafe) edit.direction = unsafe.text;
+      const explanation = overstatement(edit,edit.reason);
+      if (explanation) edit.reason = explanation.text;
+    }
     if (edit.kind === "replace" && intakeOnly(edit,edit.replacement,facts,records)) {
       edit.kind = "report";
       edit.direction = intakeAdvice;
@@ -536,6 +558,20 @@ export async function readArticle(input, analyze) {
     if (scope && item.reason !== ballotLimits) item.componentScope = scope;
   }
   const writerAnswer = article.question && answerForWriter(article.question,reply.writerAnswer,lines,records,facts);
+  if (writerAnswer && writerAnswer.kind !== "unavailable") {
+    const limit = overstatement(writerAnswer.passage,writerAnswer.text);
+    if (limit) {
+      const citation = limit.evidence;
+      const record = citationRecord(records,citation);
+      const match = record && locate(paragraphs(record.text),citation);
+      if (match) {
+        writerAnswer.kind = "needs-reporting";
+        const corrected = limit.text + " " + limit.action;
+        writerAnswer.text = corrected.length <= 1200 ? corrected : limit.reason + " " + limit.action;
+        writerAnswer.evidence = {name:record.name,paragraph:citation.paragraph,...match};
+      }
+    }
+  }
   if (writerAnswer) keepReportingCredit(writerAnswer,credit);
   return {...factual, inputHash:await inputDigest(article), profile, facts, paragraphCount:lines.length,
     ...(writerAnswer ? {writerAnswer} : {}),

@@ -3,7 +3,7 @@ import argparse
 import json
 
 
-DIMENSIONS = ("Reader value", "Contribution", "Specificity", "Clarity", "Engagement")
+DIMENSIONS = ("Reader value", "Contribution", "Specificity", "Clarity", "Engaging writing")
 
 
 def points(value):

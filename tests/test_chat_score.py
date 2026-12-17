@@ -18,14 +18,17 @@ class ChatScore(unittest.TestCase):
         self.assertEqual(run.returncode, 0, run.stderr)
         result = json.loads(run.stdout)
         self.assertEqual(result["average"], 80.4)
-        self.assertEqual(result["lowest"], ["Engagement"])
-        self.assertEqual(result["ratings"]["Reader value"], 85)
-        self.assertEqual(result["ratings"]["Engagement"], 50)
+        self.assertEqual(result["lowest"], ["Engaging writing"])
+        self.assertEqual(list(result["ratings"].items()), [
+            ("Reader value", 85), ("Contribution", 80), ("Specificity", 92),
+            ("Clarity", 95), ("Engaging writing", 50),
+        ])
 
     def test_keeps_ties_zero_and_unassessed_dimensions(self):
         for values, average, lowest in [
             (("0", "100", "0", "100", "100"), 60, ["Reader value", "Specificity"]),
             (("-", "85", "80", "80", "97"), None, ["Specificity", "Clarity"]),
+            (("92", "-", "97", "88", "88"), None, ["Clarity", "Engaging writing"]),
             (("-", "-", "-", "-", "-"), None, []),
         ]:
             with self.subTest(values=values):
