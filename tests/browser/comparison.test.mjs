@@ -6,7 +6,7 @@ import {join} from "node:path";
 import {createInterface} from "node:readline";
 import {fileURLToPath,pathToFileURL} from "node:url";
 import {after,before,test} from "node:test";
-import {chromium} from "playwright-core";
+import {chromium, devices, webkit} from "playwright-core";
 import {demoCases,workedJudge,workedReviewer} from "../../evaluation/library-pair.mjs";
 import {libraryStory} from "../../library-reading.mjs";
 import {makeBlindStudy} from "../../evaluation/study.mjs";
@@ -426,4 +426,118 @@ test("a desk observer can separate an initial edit from the reporter’s reactio
       assert.deepEqual(requests,[]);
     } finally {await context.close();}
   }
+});
+
+test("a desk can total first visits offline without collecting story notes or counting a repeat download twice", async t => {
+  const phone = process.env.STORY_REVIEW_TEST_BROWSER === "webkit";
+  const engine = phone ? await webkit.launch() : browser;
+  if (phone) t.after(() => engine.close());
+  // WebKit's offline mode also blocks the local file. Block every network request in both engines.
+  const context = await engine.newContext({offline:!phone, serviceWorkers:"block", acceptDownloads:true,
+    ...(phone ? devices["iPhone 13"] : {viewport:{width:1280,height:800}})});
+  t.after(() => context.close());
+  await context.route(/^https?:/i, route => route.abort());
+  const traffic = [];
+  context.on("request", r => { if (/^https?:/.test(r.url())) traffic.push(r.url()); });
+  const page = await context.newPage();
+  page.setDefaultTimeout(4500);
+  const url = new URL("../../evaluation/first-use-trial.html", import.meta.url).href;
+  const result = page.getByRole("button", {name:"Download result without notes"});
+  const effect = page.getByLabel("What part did the scores play");
+  const select = page.getByLabel("Could they explain");
+  const time = page.getByLabel("Seconds to the first decision");
+  const dir = await mkdtemp(join(tmpdir(),"story-review-totals-"));
+  t.after(() => rm(dir,{recursive:true,force:true}));
+  let saved = 0;
+  async function readDownload(button) {
+    const waiting = page.waitForEvent("download");
+    await button.click();
+    const download = await waiting;
+    const path = join(dir, String(++saved));
+    await download.saveAs(path);
+    return readFile(path,"utf8");
+  }
+  const privateText = "Fictional private meeting note";
+  const results = [];
+  for (const [outcome, seconds, reaction] of [
+    ["alone",0,"unchanged"], ["helped",31,"changed"], ["alone",null,""],
+    ["none",null,""], ["no-review",null,""]
+  ]) {
+    await page.goto(url+"?visit="+results.length);
+    assert.equal(await result.count(),1);
+    assert.ok(await result.isDisabled());
+    await page.getByLabel("Session label").fill(privateText);
+    await page.getByLabel("Before the review, what would they do").fill(privateText);
+    await page.getByLabel("Example and what").fill(privateText);
+    await page.getByLabel("How did the five scores affect").fill(privateText);
+    await select.selectOption(outcome);
+    if (seconds!==null) await time.fill(String(seconds));
+    if (reaction) await effect.selectOption(reaction);
+    const data = JSON.parse(await readDownload(result));
+    assert.deepEqual(Object.keys(data).sort(),["effect","format","outcome","seconds","visit"]);
+    assert.equal(data.outcome,outcome);
+    assert.equal(data.seconds,seconds);
+    assert.equal(data.effect,reaction);
+    assert.ok(!JSON.stringify(data).includes(privateText));
+    results.push(data);
+  }
+  const failed = results.at(-1);
+  await select.selectOption("helped");
+  await time.fill("52");
+  await effect.selectOption("changed");
+  const corrected = JSON.parse(await readDownload(result));
+  assert.equal(corrected.visit, failed.visit);
+  await select.selectOption("no-review");
+  assert.deepEqual(JSON.parse(await readDownload(result)),failed);
+
+  const files = page.getByLabel("Choose session results");
+  const totals = page.locator("#trial-totals");
+  const save = page.getByRole("button",{name:"Download trial summary"});
+  const status = page.locator("#trial-status");
+  async function load(...data) {
+    await files.setInputFiles(data.map((row,i)=>({name:"result-"+i+".json", mimeType:"application/json",
+      buffer:Buffer.from(typeof row === "string" ? row : JSON.stringify(row))})));
+  }
+  await load(...results,results[0]);
+  await totals.waitFor();
+  assert.match(await status.innerText(),/duplicate/i);
+  const summary = await readDownload(save);
+  for (const line of ["Visits attempted: 5","Review opened: 4","No review: 1","Unaided: 2",
+    "After help: 1","No decision after opening: 1","Timed decisions: 2 of 3","Median: 15.5 seconds",
+    "Changed their choice: 1","Kept their choice: 1","Not recorded: 1"]) assert.ok(summary.includes(line),line);
+  assert.ok(!summary.includes(privateText) && !results.some(r=>summary.includes(r.visit)));
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
+  await load(failed,corrected);
+  await page.getByText(/two different results for one visit/i).waitFor();
+  assert.ok(await totals.isHidden() && await save.isDisabled());
+  for(const invalid of ["private free text", {...failed,note:privateText}, {...failed,seconds:0},
+    {...failed,effect:"changed"}, {...corrected,seconds:-1}, {...failed,outcome:"other"},
+    {...failed,visit:"not a visit"}, {...failed,format:"unknown"}]) {
+    await load(results[0],invalid);
+    await page.getByText(/choose only session results/i).waitFor();
+    assert.ok(await totals.isHidden() && await save.isDisabled());
+  }
+  await load(results[2],failed);
+  await totals.waitFor();
+  const untimed = await readDownload(save);
+  assert.match(untimed,/Timed decisions: 0 of 1/);
+  assert.doesNotMatch(untimed,/Median:/);
+  await select.selectOption("unknown");
+  const interrupted = JSON.parse(await readDownload(result));
+  assert.equal(interrupted.seconds,null);
+  assert.equal(interrupted.effect,"");
+  await load(interrupted,results[0],results[3]);
+  await page.getByText("Outcome unknown",{exact:true}).waitFor();
+  const incomplete = await readDownload(save);
+  for (const line of ["Visits attempted: 3","Review opened: 2","No review: 0","Outcome unknown: 1",
+    "Timed decisions: 1 of 1","Median: 0 seconds"]) assert.ok(incomplete.includes(line),line);
+  assert.ok(!incomplete.includes(privateText));
+  await load({...interrupted,seconds:0});
+  await status.getByText(/choose only session results/i).waitFor();
+  assert.ok(await totals.isHidden());
+  await page.getByRole("button",{name:"Clear trial summary"}).click();
+  assert.ok(await totals.isHidden() && await save.isDisabled());
+  assert.equal(await files.inputValue(),"");
+  assert.equal(await page.getByLabel("Session label").inputValue(),privateText);
+  assert.deepEqual(traffic,[]);
 });
