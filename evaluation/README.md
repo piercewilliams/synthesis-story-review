@@ -28,6 +28,16 @@ When the review opens, time the first decision. Then ask what part the five scor
 
 Download the desk observation before closing the tab. If the review never opened, record where the reporter got stuck. The download omits answers about a review they couldn’t see. The separate suggestion download contains only the example the reporter agreed to share.
 
+### Summarize a trial across desks
+
+Start a fresh worksheet tab for each visit. Choose the outcome, including a visit where the review never opened. If you lost contact before finding out what happened, choose **Visit started, outcome unknown**. Keeping the original passage counts as a decision. Record the scores’ influence only from the reporter’s own account.
+
+Choose **Download result without notes** for each visit. Give the trial coordinator only that JSON file through the desk’s agreed channel. It carries a random visit code, the outcome, any time to a decision and the selected response about the scores. Keep the written observation with the desk. A new download in the same tab corrects the same visit.
+
+In **Combine results from several visits**, choose all the result files together. Each selection replaces the previous one. Identical copies count once. If two copies disagree, choose the correct file and select the group again. Invalid files stop the summary so an attempt can’t disappear unnoticed.
+
+**Download trial summary** gives counts and the median time for decisions with recorded times. A recorded zero counts. A missing time stays missing. The summary contains no visit codes, free text or individual ratings. The worksheet runs offline and sends nothing.
+
 ## Give independent editors the ballot
 
 Use these ballots to compare independent judgments of anonymous drafts. Each editor reads the same material before seeing the model’s assessment.

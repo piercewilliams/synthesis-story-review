@@ -78,6 +78,8 @@ Start timing when results appear. Stop when the reporter explains a change, a de
 
 At the end of the trial, report how many sessions were attempted, how many reached a review, and how many produced a decision unaided or with help. Give timing only for observed decisions with a recorded time and include that count. Keep the desk notes private. A reporter who wishes to contribute can clear a separately written example. Return the test result or editorial explanation to them through the desk.
 
+Use the worksheet’s [trial summary](../evaluation/README.md#summarize-a-trial-across-desks) to combine only the results without notes. Check that reviews opened, failed visits and unknown outcomes add up to attempts. A visit that ended before the observer learned the outcome is distinct from a review that failed to open. Ask how the reporter used the scores. Keep an unrecorded answer distinct from a reporter saying they kept their choice.
+
 A reporter can choose **Give feedback on this reading** below the result, write down one editorial choice and copy the note. The reporter can keep it private, give it to a desk editor, or share a public example through the issue tracker. The editor starts this note with empty text fields. It never attaches the draft, the reporting record, the reviewer’s response or the writer’s identity.
 
 When a maintainer receives a volunteered example:
