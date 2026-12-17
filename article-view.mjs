@@ -1,4 +1,4 @@
-import { genreGuides, ratingDecision, ratings } from "./article-review.mjs";
+import { axes, genreGuides, ratingDecision, ratings } from "./article-review.mjs";
 import { citationRecord, currentFinding, paragraphs, locate } from "./writer-review.mjs";
 import { findingNote, passageNote, showWritingNotes, sourceReason, markChangedWords } from "./writer-view.mjs";
 import {materialPanel} from "./material-view.mjs";
@@ -370,8 +370,8 @@ function showOpenReporting(desk, reading, lines, inspect, workflow) {
     const location = [note.game?.name, paragraph > 0 ? "Paragraph " + paragraph : ""].filter(Boolean).join(" · ");
     const status = current.kind === "source-match" ? (note.proposal?.kind === "contradicted" ? "Possible source conflict" : "Check the evidence") : factLabels[current.kind];
     const item = el("div", null, "open-claim");
-    if (!index && current.kind !== "needs-recheck" && change && change.start <= note.start && change.end >= note.end) {
-      item.append(el("p", "The claim in paragraph " + paragraph + " under What to change", "edit-location"));
+    if (!index && paragraph && current.kind !== "needs-recheck" && change && change.start <= note.start && change.end >= note.end) {
+      first.querySelector("h4").append(" ", el("small", "Paragraph " + paragraph, "opening-location"));
     } else item.append(el("blockquote", note.quote));
     item.append(el("p", reason));
     if (note.evidence?.quote) item.append(el("p", note.evidence.name, "edit-location"), el("blockquote", note.evidence.quote, "source-citation"));
@@ -833,6 +833,21 @@ function editingWorkflow(reading, textarea, onEdit, options, onUpdate) {
     update();
     composer.append(label, save, cancel);
     bar.append(use, adapt, keep, undo);
+    if (options.giveFeedback) {
+      const feedback = button("Feedback", "link-button");
+      feedback.setAttribute("aria-haspopup", "dialog");
+      feedback.addEventListener("click", () => {
+        // A fixed label and the original location are safe to include in a note.
+        // The reporter decides whether to supply any words from the article.
+        const axis = reading.profile.includes(passage) && axes.find(row => row.id === passage.id);
+        const label = axis?.label || (reporting ? "Fact check" :
+          passage.kind === "keep" ? "Passage to keep" : "Suggested edit");
+        const number = draft.lines.findIndex(line => line.start <= original.start &&
+          original.start < line.start + line.text.length) + 1;
+        options.giveFeedback(original, number ? label + " · Paragraph " + number : label, feedback);
+      });
+      bar.append(feedback);
+    }
     host.append(bar, composer, status);
     if (!directEdit) host.append(" ", help);
     return host;
@@ -915,10 +930,11 @@ function editorDesk(reading, textarea, workflow, showAxis, previous, revision) {
     else if(previous && revision) item.append(el("small",before!=null && row.points!=null?"unchanged":"no paired point score"));
     scoreList.append(item);
   }
-  summary.append(scoreList);
   const radarLink = el("a", "View radar chart", "desk-chart-link");
   radarLink.href = "#review-quality-profile";
-  summary.append(radarLink);
+  // Keep the reading and tab order stable when the keyboard or browser bars move.
+  const shortScreen = window.matchMedia("(max-width: 44rem) and (max-height: 48rem)").matches;
+  if (!shortScreen) summary.append(scoreList, radarLink);
   const changes = reading.plan.filter(edit => edit.kind !== "keep");
   const firstRead = el("div", null, "first-reading");
   firstRead.append(...openingPassages(reading,changes,workflow), decisionSection("What still needs checking","check"));
@@ -939,6 +955,7 @@ function editorDesk(reading, textarea, workflow, showAxis, previous, revision) {
   }
   if(revision) box.append(revisionComparison(revision.changes ?? revision.change,revision.conditions,previous,reading,revision.restore));
   box.append(firstRead);
+  if (shortScreen) box.append(scoreList, radarLink);
   if (material) box.append(material);
   box.append(body);
   if (!changes.length) return box;
