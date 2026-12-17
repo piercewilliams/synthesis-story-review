@@ -106,13 +106,13 @@ function ballotsFor(study,ballot) {
       const verdict=d.sourceVerdict||"unassessed";
       if(!["unassessed","sound","concern","insufficient record"].includes(verdict))
         throw new Error("The editor file contains an unknown source judgment.");
-      if(d.factQuote && !source.draft.includes(d.factQuote)) throw new Error("An editor's factual claim could not be found in the draft.");
-      if(d.sourceQuote && !reportingRecords(c).some(record => record.text.includes(d.sourceQuote))) throw new Error("An editor's supporting passage could not be found in the source.");
+      if(d.factQuote!=null && (typeof d.factQuote!=="string"||!source.draft.includes(d.factQuote))) throw new Error("An editor's factual claim could not be found in the draft.");
+      if(d.sourceQuote!=null && (typeof d.sourceQuote!=="string"||d.sourceQuote&&!reportingRecords(c).some(record => record.text.includes(d.sourceQuote)))) throw new Error("An editor's supporting passage could not be found in the source.");
       for(const axis of axes){
         const human=d.ratings?.[axis.id]??null;
         if(human!==null && !(Number.isInteger(human)&&human>=1&&human<=5)) throw new Error("An editor rating is outside the five-level scale.");
         const quote=d.quotes?.[axis.id]??null;
-        if(quote && !source.draft.includes(quote)) throw new Error("An editor quotation could not be found in the blinded draft.");
+        if(quote!==null && (typeof quote!=="string"||!source.draft.includes(quote))) throw new Error("An editor quotation could not be found in the blinded draft.");
         const reading=source.review?.profile.find(row=>row.id===axis.id);
         decisions.push({case:c.id,draft:d.draft,axis:axis.id,human,model:reading?.position??null,modelPoints:reading?.points??null,
           editorQuote:quote,editorNote:d.notes?.[axis.id]??null,reviewerQuote:reading?.quote??null,
@@ -122,6 +122,48 @@ function ballotsFor(study,ballot) {
   }
   if(!assignments.finished) throw new Error("Finish at least one assignment in the independent editor ballot before including it in the summary.");
   return {decisions,assignments};
+}
+
+export function readEditorJudgments(study,ballots) {
+  const names=new Set();
+  return ballots.map(ballot=>{
+    const {decisions,assignments}=ballotsFor(study,ballot);
+    const editor=ballot.editor.trim(),label=editor.normalize("NFC").toLowerCase();
+    if(names.has(label)) throw new Error("Use one file per independent editor and a distinct editor label.");
+    names.add(label);
+    return {editor,order:ballot.order,assignments,decisions};
+  });
+}
+
+function counts(drafts) {
+  return {compared:0,agree:0,disagree:0,unassessed:drafts};
+}
+function countPair(tally,a,b) {
+  if(a==null||b==null)return;
+  tally.compared++;tally.unassessed--;
+  tally[a===b?"agree":"disagree"]++;
+}
+
+// Match on the anonymous draft, never the position on either reader's ballot.
+export function compareEditorMarks(left,right,drafts,onDifference) {
+  const key=d=>JSON.stringify([d.case,d.draft,d.axis]);
+  const byPassage=new Map(right.decisions.map(d=>[key(d),d]));
+  const byAxis=Object.fromEntries(axes.map(a=>[a.id,counts(drafts)]));
+  const fidelity=counts(drafts);
+  for(const a of left.decisions){
+    const b=byPassage.get(key(a));
+    if(!b)continue;
+    if(a.human!=null&&b.human!=null){
+      countPair(byAxis[a.axis],a.human,b.human);
+      if(a.human!==b.human)onDifference?.(a,b,a.axis);
+    }
+    // One source verdict per draft. An insufficient record is a judgment.
+    if(a.sourceVerdict&&b.sourceVerdict&&a.sourceVerdict!=="unassessed"&&b.sourceVerdict!=="unassessed"){
+      countPair(fidelity,a.sourceVerdict,b.sourceVerdict);
+      if(a.sourceVerdict!==b.sourceVerdict)onDifference?.(a,b,"fidelity");
+    }
+  }
+  return {axes:byAxis,fidelity};
 }
 
 export function summarizeStudy(study,key,ballots) {
@@ -168,29 +210,14 @@ export function summarizeStudy(study,key,ballots) {
   }
   result.pairs=[...pairs.values()];
   result.sourceByVariant=[...variantSources.values()];
-  const editorNames=new Set();
-  for(const ballot of ballots){
-    const {decisions,assignments}=ballotsFor(study,ballot);
-    const editor=ballot.editor.trim(),label=editor.normalize("NFC").toLowerCase();
-    if(editorNames.has(label)) throw new Error("Use one file per independent editor and a distinct editor label.");
-    editorNames.add(label);
-    const perAxis=Object.fromEntries(axes.map(a=>[a.id,{compared:0,agree:0,disagree:0,unassessed:result.drafts}]));
-    for(const d of decisions){
-      if(d.human===null||d.model===null) continue;
-      const axis=perAxis[d.axis];axis.compared++;axis.unassessed--;axis[d.human===d.model?"agree":"disagree"]++;
-    }
-    result.editors.push({editor,order:ballot.order,assignments,axes:perAxis,decisions});
+  for(const reading of readEditorJudgments(study,ballots)){
+    const perAxis=Object.fromEntries(axes.map(a=>[a.id,counts(result.drafts)]));
+    for(const d of reading.decisions)countPair(perAxis[d.axis],d.human,d.model);
+    result.editors.push({...reading,axes:perAxis});
   }
   for(let i=0;i<result.editors.length;i++)for(let j=i+1;j<result.editors.length;j++){
     const left=result.editors[i],right=result.editors[j];
-    const byPassage=new Map(right.decisions.map(d=>[JSON.stringify([d.case,d.draft,d.axis]),d]));
-    const byAxis=Object.fromEntries(axes.map(a=>[a.id,{compared:0,agree:0,disagree:0,unassessed:result.drafts}]));
-    for(const decision of left.decisions){
-      const other=byPassage.get(JSON.stringify([decision.case,decision.draft,decision.axis]));
-      if(decision.human==null||other?.human==null)continue;
-      const tally=byAxis[decision.axis];tally.compared++;tally.unassessed--;
-      tally[decision.human===other.human?"agree":"disagree"]++;
-    }
+    const {axes:byAxis}=compareEditorMarks(left,right,result.drafts);
     result.editorAgreement.push({editors:[left.editor,right.editor],axes:byAxis});
   }
   return result;

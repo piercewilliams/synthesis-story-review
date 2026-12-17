@@ -45,11 +45,27 @@ Use these ballots to compare independent judgments of anonymous drafts. Each edi
 1. Prepare the material each editor should read. Remove identifying bylines, model signatures and answer hints from the assignment, draft and reporting text before starting the run. Preserve the facts and qualifications needed to judge the writing. The ballot copies the text you supplied. The original source filename, generator names and private case and draft IDs are omitted.
 2. Give each editor a distinct neutral label and **one** offline ballot from the run directory. Alternate `editor-ballot.html` and `editor-ballot-reverse.html` so the same article does not always come first. The second file reverses both the assignments and the drafts within each assignment. Both contain the same reporting, rubric and anonymous draft letters. Keep the directory, its comparison key and `blind-report.html` with the coordinator. That report includes the model's answers even before anyone clicks Reveal.
 3. In the ballot, read Draft A and Draft B. Under **Your passage judgments**, choose a rating and quote the exact words behind it. Use **Source fidelity** to record a factual concern and the words in the reporting that bear on it. Leave a dimension unassessed when you cannot judge it. **Finish this assignment** locks its marks. **Download my judgments** saves the editor's JSON file, which they can return to the coordinator or use to resume a partial reading. Closing the page discards edits that have never been downloaded.
-4. Collect one download per editor from the independent ballot. Use the [coordinator's summary command](#results-for-software-and-editors) to join finished assignments to the model results. An editor can return two finished assignments and resume a third. The summary reports how many assignments were finished, in progress or unvisited. An unfinished rating contributes no vote. Agreement requires two ratings of the same draft and dimension.
+4. Collect one judgment file per editor. [Compare the two independent readings](#discuss-the-passages-before-opening-model-results) while the model assessments are still hidden. Record why the editors disagreed and keep both original returns.
+5. Once the editors have discussed the passages, use the [coordinator's summary command](#results-for-software-and-editors) to join finished assignments to the model results. An editor can return two finished assignments and resume a third. The summary reports how many assignments were finished, in progress or unvisited. An unfinished rating contributes no vote. Agreement requires two ratings of the same draft and dimension.
 
 The comparison report saves separate debrief notes. An older download can be opened in the comparison report, but its file format did not record which page produced it. For an independent reading, generate the current ballot with the run’s `report` command and give it to a reader who has yet to see the machine judgments. Keep the comparison key and completed model report with the coordinator.
 
 For a run you already have, regenerate both HTML files with `node evaluation/batch.mjs report --out RUN`, using its original directory in place of `RUN`. This reads the saved run and makes no model calls.
+
+### Discuss the passages before opening model results
+
+Put either independent ballot and the two completed judgment files in a private folder. From the repository root, run the following command with those three filenames and a new output filename.
+
+```sh
+node evaluation/compare-editors.mjs --ballot study/editor-ballot.html \
+  --judgments study/one.json --judgments study/two.json --out study/discussion.html
+```
+
+Open `discussion.html` offline. Reader 1 is the first judgment file. Assignment numbers follow the forward ballot, even when the readers saw the drafts in opposite orders. The table counts where the readers agreed, disagreed or had no pair of ratings to compare. A finding that the reporting is insufficient counts as a source judgment. A blank answer stays unpaired.
+
+Read the cited passages beside each other. Did the editors interpret the same words differently, or did they rely on different passages? Ask what evidence would change each judgment. Preserve any disagreement that remains. A match alone cannot establish that either reading was correct.
+
+The command reads the three input files locally. It needs neither the answer key nor a reviewer connection. The page omits editor labels, private notes and machine assessments. It includes the cited words, so keep the file with the authorized readers. Choose a fresh filename for another comparison.
 
 ## Replay two actual model responses
 
