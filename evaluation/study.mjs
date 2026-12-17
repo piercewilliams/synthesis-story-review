@@ -1,7 +1,12 @@
 import {createHash} from "node:crypto";
-import {axes,reviewerAssignment} from "../article-review.mjs";
+import {axes,ratings,reviewerAssignment} from "../article-review.mjs";
 import {reportingRecords} from "../reporting-sources.mjs";
 import {pointCounts,pointScorecard,recordPointPair} from "./point-scores.mjs";
+import {counts,countPair,editorReadings} from "./editor-readings.mjs";
+export {judgmentFormats} from "./editor-readings.mjs";
+
+export const {readEditorJudgments,compareEditorMarks,compareEditors,comparisonPage} =
+  editorReadings({axes,ratings},reportingRecords);
 
 const digest = (...parts) => createHash("sha256").update(JSON.stringify(parts)).digest("hex");
 const artist = row => typeof row.writer==="string" ? row.writer : row.writer ? row.writer.provider+" / "+row.writer.model : null;
@@ -72,98 +77,33 @@ export function editorBallot(study) {
   };
 }
 
-export const judgmentFormats={
-  independent:"slopcheck-independent-judgments/1",
-  comparison:"slopcheck-comparison-notes/1",
-  legacy:"slopcheck-editor-judgments/1"
-};
-
-function ballotsFor(study,ballot) {
-  if(ballot?.format===judgmentFormats.comparison) throw new Error("These notes came from the comparison report. Use a return from the independent editor ballot.");
-  if(ballot?.format===judgmentFormats.legacy) throw new Error("This older file did not record its origin. Keep it for the debrief. Use the current independent ballot for a blind reading.");
-  if(ballot?.format!==judgmentFormats.independent || ballot.runId!==study.runId ||
-      typeof ballot.editor!=="string" || !ballot.editor.trim() || !Array.isArray(ballot.cases)) throw new Error("Choose an independent editor judgment file from this run with an editor label.");
-  if(!["forward","reverse"].includes(ballot.order)) throw new Error("Choose a return that records the ballot’s reading order.");
-  const decisions=[],cases=new Map(study.cases.map(c=>[c.id,c])),seen=new Set();
-  const visited=new Set();
-  const assignments={finished:0,inProgress:0,unvisited:study.cases.length};
-  for(const input of ballot.cases) {
-    const c=cases.get(input?.id);
-    if(!c || typeof input.sealed!=="boolean" || !Array.isArray(input.drafts)) throw new Error("The editor file contains an unrecognized assignment or completion status.");
-    if(visited.has(input.id)) throw new Error("The editor file contains a repeated assignment.");
-    visited.add(input.id);
-    assignments.unvisited--;
-    if(!input.sealed) {
-      assignments.inProgress++;
-      continue;
-    }
-    assignments.finished++;
-    for(const d of input.drafts) {
-      const source=c.drafts.find(draft=>draft.label===d.draft);
-      const item=c.id+"/"+d.draft;
-      if(!source||seen.has(item)) throw new Error("The editor file contains an unknown or repeated draft.");
-      seen.add(item);
-      const verdict=d.sourceVerdict||"unassessed";
-      if(!["unassessed","sound","concern","insufficient record"].includes(verdict))
-        throw new Error("The editor file contains an unknown source judgment.");
-      if(d.factQuote!=null && (typeof d.factQuote!=="string"||!source.draft.includes(d.factQuote))) throw new Error("An editor's factual claim could not be found in the draft.");
-      if(d.sourceQuote!=null && (typeof d.sourceQuote!=="string"||d.sourceQuote&&!reportingRecords(c).some(record => record.text.includes(d.sourceQuote)))) throw new Error("An editor's supporting passage could not be found in the source.");
-      for(const axis of axes){
-        const human=d.ratings?.[axis.id]??null;
-        if(human!==null && !(Number.isInteger(human)&&human>=1&&human<=5)) throw new Error("An editor rating is outside the five-level scale.");
-        const quote=d.quotes?.[axis.id]??null;
-        if(quote!==null && (typeof quote!=="string"||!source.draft.includes(quote))) throw new Error("An editor quotation could not be found in the blinded draft.");
-        const reading=source.review?.profile.find(row=>row.id===axis.id);
-        decisions.push({case:c.id,draft:d.draft,axis:axis.id,human,model:reading?.position??null,modelPoints:reading?.points??null,
-          editorQuote:quote,editorNote:d.notes?.[axis.id]??null,reviewerQuote:reading?.quote??null,
-          ...(axis.id===axes[0].id?{sourceVerdict:verdict,factNote:d.factNote||null,factQuote:d.factQuote||null,sourceQuote:d.sourceQuote||null}:{})});
-      }
-    }
-  }
-  if(!assignments.finished) throw new Error("Finish at least one assignment in the independent editor ballot before including it in the summary.");
-  return {decisions,assignments};
-}
-
-export function readEditorJudgments(study,ballots) {
-  const names=new Set();
-  return ballots.map(ballot=>{
-    const {decisions,assignments}=ballotsFor(study,ballot);
-    const editor=ballot.editor.trim(),label=editor.normalize("NFC").toLowerCase();
-    if(names.has(label)) throw new Error("Use one file per independent editor and a distinct editor label.");
-    names.add(label);
-    return {editor,order:ballot.order,assignments,decisions};
+// Strip even the unused public fields before handing a ballot to the coordinator.
+// Use the forward assignment order for either input order.
+export function comparisonInput(data) {
+  const invalid="Choose the independent ballot supplied to the editors.";
+  if(data?.format!=="slopcheck-editor-ballot/1"||!["forward","reverse"].includes(data.order)||
+      typeof data.runId!=="string"||!data.runId||!Array.isArray(data.cases)||!data.cases.length||
+      !Array.isArray(data.axes)||data.axes.length!==axes.length||axes.some((axis,i)=>data.axes[i]?.id!==axis.id))
+    throw new Error(invalid);
+  const ids=new Set();
+  const cases=data.cases.map(c=>{
+    if(!/^case-[a-f0-9]{16}$/.test(c?.id)||ids.has(c.id)||!Array.isArray(c.drafts)||!c.drafts.length)
+      throw new Error(invalid);
+    ids.add(c.id);
+    const seen=new Set();
+    const drafts=c.drafts.map(({label,draft})=>{
+      if(typeof label!=="string"||!/^[A-Z]+$/.test(label)||seen.has(label)||typeof draft!=="string")throw new Error(invalid);
+      seen.add(label);
+      return {label,draft};
+    });
+    const sources=reportingRecords(c).map(({text})=>{
+      if(typeof text!=="string")throw new Error(invalid);
+      return {text};
+    });
+    return {id:c.id,drafts,sources};
   });
-}
-
-function counts(drafts) {
-  return {compared:0,agree:0,disagree:0,unassessed:drafts};
-}
-function countPair(tally,a,b) {
-  if(a==null||b==null)return;
-  tally.compared++;tally.unassessed--;
-  tally[a===b?"agree":"disagree"]++;
-}
-
-// Match on the anonymous draft, never the position on either reader's ballot.
-export function compareEditorMarks(left,right,drafts,onDifference) {
-  const key=d=>JSON.stringify([d.case,d.draft,d.axis]);
-  const byPassage=new Map(right.decisions.map(d=>[key(d),d]));
-  const byAxis=Object.fromEntries(axes.map(a=>[a.id,counts(drafts)]));
-  const fidelity=counts(drafts);
-  for(const a of left.decisions){
-    const b=byPassage.get(key(a));
-    if(!b)continue;
-    if(a.human!=null&&b.human!=null){
-      countPair(byAxis[a.axis],a.human,b.human);
-      if(a.human!==b.human)onDifference?.(a,b,a.axis);
-    }
-    // One source verdict per draft. An insufficient record is a judgment.
-    if(a.sourceVerdict&&b.sourceVerdict&&a.sourceVerdict!=="unassessed"&&b.sourceVerdict!=="unassessed"){
-      countPair(fidelity,a.sourceVerdict,b.sourceVerdict);
-      if(a.sourceVerdict!==b.sourceVerdict)onDifference?.(a,b,"fidelity");
-    }
-  }
-  return {axes:byAxis,fidelity};
+  if(data.order==="reverse")cases.reverse();
+  return {runId:data.runId,cases};
 }
 
 export function summarizeStudy(study,key,ballots) {
