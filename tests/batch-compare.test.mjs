@@ -228,6 +228,22 @@ test("independent agreement counts finished assignments and excludes practice an
   assert.deepEqual([...new Set(summary.editors[0].decisions.map(d=>d.case))],[finished.id]);
 });
 
+test("the offline coordinator gets anonymous drafts and reporting with no answer key or model results",async t=>{
+  const rows=hundredPairs().slice(0,4);
+  rows[0].draft+="\n\n</script><p>Literal text from a draft.</p>";
+  const {run,dir}=await inRun(t,rows);
+  await runBatch(run,{limit:4,review:loadFixtureJudge});
+  await writeRunFiles(run);
+  const tool=await readFile(join(dir,"compare-readings.html"),"utf8");
+  const ballot=await readFile(join(dir,"editor-ballot.html"),"utf8");
+  const {readBallot}=await import("../evaluation/compare-editors.mjs");
+  assert.deepEqual(embeddedStudy(tool),readBallot(ballot));
+  assert.match(tool,/connect-src 'none'/);
+  assert.doesNotMatch(tool,/<\/script><p>Literal|<script[^>]+src=|<link[^>]+href=/i);
+  assert.ok(!tool.includes(rows[0].draftId));
+  assert.ok(!ballot.includes("Download discussion"));
+});
+
 test("the editors can discuss passages before the coordinator opens any model result",async t=>{
   const {run,dir}=await inRun(t,hundredPairs().slice(0,4));
   await writeRunFiles(run);

@@ -44,7 +44,11 @@ For a run you already have, regenerate both HTML files with `node evaluation/bat
 
 ### Discuss the passages before opening model results
 
-Put either independent ballot and the two completed judgment files in a private folder. From the repository root, run the following command with those three filenames and a new output filename.
+Open `compare-readings.html` from the run folder in a browser. Choose one editor’s downloaded JSON under **Reader 1** and the other under **Reader 2**. The comparison appears as soon as both files pass validation. **Download discussion** saves the table and the passages where the editors differed. **Clear files** clears the comparison on screen. The original files and anything you downloaded stay on your computer.
+
+The coordinator page works offline and contains the anonymous drafts and reporting. Keep it private. It has no model answers. If a reader sends a correction, choose the updated file. The previous discussion disappears immediately. The page declines duplicate editor labels, returns from a different study and practice notes. Each editor must have finished at least one assignment.
+
+For a command-line comparison, put either independent ballot and the two completed judgment files in a private folder. From the repository root, use those three filenames and a new output filename.
 
 ```sh
 node evaluation/compare-editors.mjs --ballot study/editor-ballot.html \
@@ -110,6 +114,7 @@ Each `draftId` must be unique. Share a `caseId` across versions written from the
 | --- | --- |
 | `reviews.jsonl` | Machine results keyed to the input draft and case. Each completed review includes all five ratings, UTF-16 passage offsets, advice, reviewer identity, and separate factual claims with their source excerpts and status. |
 | `editor-ballot.html`, `editor-ballot-reverse.html` | Give one to each independent editor. Both contain the anonymous drafts, assignment, available reporting and empty judgment fields. Draft letters stay stable in both reading orders and across restarts. |
+| `compare-readings.html` | The coordinator opens this page offline to compare two independent returns before seeing the model results. It contains the anonymous drafts and reporting used to check quotations. |
 | `blind-report.html` | Coordinator's comparison for a demonstration or debrief. It contains the same drafts and their machine scores, passage findings and source checks. |
 | `comparison-key.json` | Private mapping for the evaluation owner. Keep this away from editors until independent judging is over. |
 | `summary.json` | Per-variant pair counts for each quality. `axes` compares word ratings. `pointAxes` compares the actual points and reports how many paired drafts had them. Two Strong readings can have different points. Source-check statuses and claims have separate counts. |

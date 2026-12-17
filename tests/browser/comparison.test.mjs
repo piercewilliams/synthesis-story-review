@@ -271,6 +271,7 @@ test("two synthetic independent editor ballots download offline and join the coo
     } finally {await context.close();}
   }
   assert.deepEqual(requests,[]);
+  await checkDiscussion(dir,files,quote);
   await batchMain(["summarize","--out",dir,"--judgments",files[0],"--judgments",files[1]]);
   const summary=JSON.parse(await readFile(join(dir,"editor-summary.json"),"utf8"));
   assert.deepEqual(summary.editors.map(editor=>editor.order),["forward","reverse"]);
@@ -284,6 +285,55 @@ test("two synthetic independent editor ballots download offline and join the coo
   assert.equal(joined.editorQuote,quote);assert.equal(joined.human,2);
   assert.ok(Number.isInteger(joined.modelPoints));assert.ok(joined.reviewerQuote.length>0);
 });
+
+async function checkDiscussion(dir,files,quote) {
+  const {readBallot,compareEditors,comparisonPage}=await import("../../evaluation/compare-editors.mjs");
+  const ballot=readBallot(await readFile(join(dir,"editor-ballot-reverse.html"),"utf8"));
+  const pair=await Promise.all(files.map(async file=>JSON.parse(await readFile(file,"utf8"))));
+  const expected=comparisonPage(compareEditors(ballot,pair));
+  for (const width of [1280,390]) {
+    const context=await browser.newContext({offline:true,acceptDownloads:true,viewport:{width,height:844}});
+    try {
+      const errors=[],requests=[];
+      context.on("request",r=>{if(/^https?:/.test(r.url()))requests.push(r.url());});
+      const page=await context.newPage();
+      page.setDefaultTimeout(5000);
+      page.on("pageerror",e=>errors.push(e.message));
+      await page.goto(pathToFileURL(join(dir,"compare-readings.html")).href);
+      const first=page.getByLabel("Reader 1"),second=page.getByLabel("Reader 2");
+      const save=page.locator("#save"),results=page.locator("#result");
+      await first.setInputFiles(files[0]);
+      assert.equal(await save.isVisible(),false);
+      await second.setInputFiles(files[1]);
+      await save.waitFor();
+      assert.equal(await results.getByRole("article").count(),1);
+      assert.ok((await results.innerText()).includes(quote));
+      assert.equal(await page.evaluate(()=>document.body.scrollWidth<=innerWidth),true);
+      const download=page.waitForEvent("download");
+      await save.click();
+      const file=await download;
+      assert.equal(file.suggestedFilename(),"discussion.html");
+      const report=await readFile(await file.path(),"utf8");
+      assert.equal(report,expected);
+      assert.doesNotMatch(report,/Synthetic editor|Count repeat entries explicitly|<script|test-only-generator/);
+      await second.setInputFiles(files[0]);
+      await page.getByText(/distinct editor label/).waitFor();
+      assert.equal(await results.innerText(),"");
+      assert.equal(await save.getAttribute("href"),null);
+      await second.setInputFiles({name:"note.json",mimeType:"application/json",buffer:Buffer.from("not JSON")});
+      await page.getByText(/could not be read/).waitFor();
+      await second.setInputFiles(files[1]);
+      await save.waitFor();
+      await page.getByRole("button",{name:"Clear files"}).click();
+      assert.equal(await save.isVisible(),false);
+      assert.equal(await first.inputValue(),"");
+      assert.equal(await second.inputValue(),"");
+      assert.equal(await results.innerText(),"");
+      assert.deepEqual(requests,[]);
+      assert.deepEqual(errors,[]);
+    } finally {await context.close();}
+  }
+}
 
 test("a desk observer can separate an initial edit from the reporter’s reaction and release only a cleared example offline",async t=>{
   const dir=await mkdtemp(join(tmpdir(),"story-review-first-use-"));
