@@ -494,6 +494,99 @@ function promisesOnlyConsideration(claim, evidence) {
   return promisesConsideration.test(cited) && !specifiesDecision.test(cited);
 }
 
+// A supported observation can still acquire an unsupported conclusion in the
+// reviewer's own prose. Check the cited draft span and record before intervening.
+const cautiousAdvice = /\?|\b(?:no|not|never|cannot|unclear|unknown|avoid|ask\w*|whether|unless|if|could|might|may|check|verify|without|leaves? open)\b|n[’']t\b/iu;
+const declaresKnowledge = /\b(?:knows?|tells?|learns?|shows?|reveals?|explains?|establish(?:es)?|gives? readers?)\b/iu;
+const saysResult = /\b(?:what the (?:specific |actual |final )?(?:outcome|result) is|the (?:specific |actual |final )?(?:result|outcome) of the (?:vote|decision))\b/iu;
+const saysEnd = /\bwhen the (?:current |existing )?(status quo|arrangement|service|route|fare|schedule) (?:will (?:end|change)|ends|changes)\b/iu;
+const resultGiven = /\b(?:voted|adopted|passed|approved|rejected|decided|defeated|result was|outcome was)\b/iu;
+const effectiveDate = /\b(?:starts?|ends?|begins?|takes? effect|effective|changes?) (?:on |as of |from )?(?:Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|\d)\b/iu;
+
+function scheduleLimit(sentence,anchor,nearby,record) {
+  if (!declaresKnowledge.test(sentence)) return;
+  const reportsLater = /\bwhen (?:we |they |readers? )?(?:will )?(?:know|learn|hear)\b/iu.test(sentence);
+  if (saysResult.test(sentence) && !reportsLater && promisesDecision.test(anchor.quote) && /\bwhether\b/iu.test(anchor.quote)
+    && promisesDecision.test(anchor.evidence.quote) && !resultGiven.test(record)) {
+    return {evidence:anchor.evidence, reason:"Readers know when to expect a decision. The outcome is still open.",
+      action:"Keep the date. Check the result before saying what was decided."};
+  }
+  const end = saysEnd.exec(sentence);
+  if (!end || effectiveDate.test(record)) return;
+  const windows = nearby.filter(f => f.changeWindow && f.evidence.paragraph === anchor.evidence.paragraph);
+  if (windows.length !== 1) return;
+  const [window] = windows;
+  const hearing = /\bhearing\b/iu.test(anchor.quote) && /\bhearing\b/iu.test(anchor.evidence.quote);
+  if (anchor !== window && !hearing) return;
+  const {subject,through,earliest} = window.changeWindow;
+  const topic = end[1].toLowerCase();
+  if (topic !== "status quo" && topic !== "arrangement" && !subject.toLowerCase().split(" ").includes(topic)) return;
+  return {evidence:window.evidence,
+    reason:(hearing ? "The hearing details help readers plan. " : "") + "The " + subject + " stays the same through " + through + ". "
+      + earliest + " is the earliest it could change.",
+    action:"Keep the guaranteed period. Ask when any change would take effect."};
+}
+
+// Require a named count, the same unit and a separately cited change in
+// eligibility. An overall count by itself cannot establish who used new access.
+const policy = "(?:the |that |this )?(?:new )?(?:policy|program|initiative|change)";
+const successClaim = new RegExp("\\b(?:count|total|figure) of (\\d[\\d,]*) ([\\p{L}-]+) (?:"
+  + "(?:is|provides|serves as) (?:supporting |direct )?evidence (?:of|for) the success of " + policy
+  + "|(?:prove|show|demonstrate)s? (?:that )?" + policy + " (?:succeeded|worked|was effective|is working))\\b","iu");
+const totalUnit = /\btotal of (\d[\d,]*) counts? (?:individual |distinct |unique )?([\p{L}-]+)\b/iu;
+const eligibility = /\bfirst (?:time|month|week|day|year)\b/iu;
+const groupDetail = /\b(?:goal|target|objective|benchmark|quota|breakdown|including|of (?:those|these|them))\b|\b\d+ (?:were |are )?non-?[\p{L}-]+/iu;
+
+function accessLimit(sentence,anchor,nearby,record) {
+  const measure = successClaim.exec(sentence);
+  if (!measure || groupDetail.test(record)) return;
+  const totals = nearby.filter(f => {
+    const tally = totalUnit.exec(f.evidence.quote);
+    if (!tally || tally[1] !== measure[1] || tally[2].toLowerCase() !== measure[2].toLowerCase()) return false;
+    const unit = tally[2].toLowerCase();
+    const words = f.quote.toLowerCase().split(/[^\p{L}\d,-]+/u);
+    const at = words.indexOf(unit);
+    return at > 0 && (!/^\d/u.test(words[at-1]) || words[at-1] === tally[1]);
+  });
+  const changes = nearby.flatMap(f => {
+    if (!eligibility.test(f.quote) || !eligibility.test(f.evidence.quote)) return [];
+    const group = /\b(?:to|for) (non-?[\p{L}]{3,})\b/iu.exec(f.quote)?.[1].toLowerCase();
+    return group && f.evidence.quote.toLowerCase().split(/[^\p{L}-]+/u).includes(group) ? [{fact:f,group}] : [];
+  });
+  if (totals.length !== 1 || changes.length !== 1 || totals[0] === changes[0].fact ||
+      (anchor !== totals[0] && anchor !== changes[0].fact)) return;
+  const {group} = changes[0];
+  return {evidence:totals[0].evidence,
+    reason:"The change tells " + group + " they can take part. The tally doesn’t show how many did.",
+    action:"How many of the " + measure[1] + " " + measure[2] + " were " + group + "? Check that figure against the policy’s goal before judging its success."};
+}
+
+export function adviceLimit(passage,words,lines,facts,records) {
+  if (!words || !passage || records.length !== 1) return;
+  const line = lines[passage.paragraph - 1];
+  if (!line) return;
+  const nearby = facts.filter(f => f.proposal?.kind === "supported" && f.evidence?.name === records[0].name &&
+    f.start >= line.start && f.end <= line.start + line.text.length);
+  const cited = nearby.filter(f => overlaps(f,passage));
+  if (!cited.length) return;
+  let limit;
+  const parts = [];
+  for (const {segment} of sentences(words)) {
+    let issue;
+    if (!cautiousAdvice.test(segment)) {
+      for (const fact of cited) {
+        issue = scheduleLimit(segment,fact,nearby,records[0].text) ?? accessLimit(segment,fact,nearby,records[0].text);
+        if (issue) break;
+      }
+    }
+    if (issue) {
+      limit ??= issue;
+      parts.push(issue.reason);
+    } else parts.push(segment.trim());
+  }
+  if (limit) return {...limit, text:parts.join(" ")};
+}
+
 // Compare an omitted promise only when the notice names the same actor and
 // timing and describes the same proposal. Keep amounts, negation and place
 // names in the comparison so two similar agenda items stay distinct.
