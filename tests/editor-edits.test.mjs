@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { editorialPlan, applySuggestion, pointValue, storyAverage } from "../article-edits.mjs";
+import { editorialPlan, applySuggestion, pointValue, pointScorecard, storyAverage } from "../article-edits.mjs";
 import { paragraphs } from "../writer-review.mjs";
 import {revisionPassages, changedReviewConditions, DraftDecisions} from "../article-edits.mjs";
 import {libraryTrial} from "../library-reading.mjs";
@@ -93,6 +93,21 @@ test("score comparison names changed reporting, assignment, scope or reviewer an
     ["reporting record","assignment","review scope"]);
   assert.deepEqual(changedReviewConditions(prior,{...next,reviewer:{...reviewer,model:"other"}}),["reviewer or settings"]);
   assert.deepEqual(changedReviewConditions(prior,{...next,reviewer:null}),["reviewer identity unavailable"]);
+});
+
+test("the editor keeps every tied minimum and excludes gaps and invalid scores", () => {
+  const rows = libraryTrial.reply.profile.map(row => ({...row, rating:"Strong", points:80}));
+  const all = pointScorecard(rows);
+  assert.deepEqual(all.lowest.map(row => row.id), rows.map(row => row.id));
+  assert.equal(all.mean,80);
+  rows[0].points = 0; // Outside the Strong band.
+  rows[1].points = null;
+  rows[2].points = rows[3].points = 75;
+  const some = pointScorecard([...rows].reverse());
+  assert.equal(some.mean,null);
+  assert.equal(some.scored,3);
+  assert.deepEqual(some.lowest.map(row=>row.id),["specificity","clarity"]);
+  assert.deepEqual(pointScorecard(rows.map(row=>({...row,points:null}))),{mean:null,scored:0,lowest:[]});
 });
 
 test("the story average uses all five distinct component scores and no provenance input", () => {

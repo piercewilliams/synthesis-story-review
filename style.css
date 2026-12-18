@@ -588,7 +588,7 @@ textarea:focus {
 .fact-state { font: 600 .9rem/1.3 var(--font-sans); color: var(--accent); }
 .quality-quote { padding-left: .8rem; margin: .7rem 0 0; border-left: 2px solid var(--accent); }
 .quality-evidence { margin: 0; padding: .85rem 1rem; background: var(--surface); border: 1px solid var(--border); border-radius: .35rem; }
-.quality-evidence h4 { margin: 0; font: 650 1rem/1.4 var(--font-sans); }
+.quality-evidence h4 { margin: 0; font: 650 1rem/1.4 var(--font-sans); text-wrap: balance; }
 .quality-evidence p { margin: .45rem 0; }
 .quality-evidence .quality-question { color: var(--text-muted); font-size: .92rem; }
 .quality-evidence .quality-quote { margin: .7rem 0; }
@@ -670,6 +670,7 @@ textarea:focus {
 .story-average small, .component-scores small { margin-inline-start: .4rem; font-size: .8rem; font-weight: 400; }
 .component-scores { display:flex; flex-wrap:wrap; list-style:none; gap:.05rem .85rem; margin:.3rem 0 0; padding:0; flex-basis:100%; }
 .component-scores li { margin:0; font-size: .86rem; }
+.score-context { display:inline-block; border-radius:.22rem; background:#e6efe9; color:#244737; padding:0 .33rem; font-size:.74rem; font-weight:650; }
 .writer-answer { margin:.4rem 0 1.1rem; padding:.9rem clamp(.75rem,2vw,1.2rem); border-inline-start:3px solid var(--accent); background:var(--surface); overflow-wrap:anywhere; }
 .writer-answer h3, .writer-answer h4 { margin:0; font:600 .86rem/1.4 var(--font-sans); }
 .writer-answer p { margin:.4rem 0; }
@@ -788,9 +789,17 @@ textarea:focus {
 }
 @media (max-width:44rem) and (max-height:48rem) {
   .editor-desk { padding-block: .5rem; }
-  .first-reading > section { padding-block: .3rem; }
-  .first-reading p, .first-reading blockquote { margin-block: .15rem; }
-  .editor-desk > .component-scores { margin-block: .55rem .25rem; }
+  .draft-score-summary { row-gap: 0; padding-bottom: .25rem; }
+  .component-scores { margin-top: .15rem; row-gap: 0; }
+  .component-scores li { line-height: 1.25; }
+  .component-scores button { min-height: 24px; padding-block: 0; }
+  .first-reading > section { padding-block: .28rem; }
+  .first-reading p, .first-reading blockquote { margin-block: .15rem; line-height:1.3; }
+  .first-reading blockquote { font-size: 1rem; }
+  .first-reading .passage-actions { margin-block: 0; }
+  .first-reading .passage-actions .note-button { padding-block: .2rem; }
+  .first-reading .decision-help { display:block; }
+  .editor-desk > .desk-chart-link { display:inline-block; padding-block:.45rem; }
 }
 .first-reading .passage-actions .finding-note:not([open]) { margin:0 0 0 auto; }
 .first-reading .passage-actions .finding-note[open] { flex-basis:100%; }

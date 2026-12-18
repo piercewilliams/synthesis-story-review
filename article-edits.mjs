@@ -28,6 +28,17 @@ export function storyAverage(profile) {
   return total / axes.length;
 }
 
+// The editor and blind comparisons must rank the same assessed passages.
+export function pointScorecard(profile) {
+  const scored = axes.flatMap(axis => {
+    const row = profile.find(item => item.id === axis.id);
+    const points = row ? pointValue(row.rating, row.points) : null;
+    return points == null ? [] : [{id:axis.id, label:axis.label, points}];
+  });
+  const minimum = scored.length ? Math.min(...scored.map(row => row.points)) : null;
+  return {scored:scored.length, mean:storyAverage(scored), lowest:scored.filter(row => row.points === minimum)};
+}
+
 function shortText(value, maximum) {
   return typeof value === "string" && value.trim().length > 0 && value.length <= maximum;
 }

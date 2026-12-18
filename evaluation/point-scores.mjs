@@ -1,14 +1,5 @@
-import {axes,pointValue,storyAverage} from "../article-edits.mjs";
-
-export function pointScorecard(profile) {
-  const scored=axes.flatMap(axis=>{
-    const row=profile.find(item=>item.id===axis.id);
-    const points=row ? pointValue(row.rating,row.points) : null;
-    return points==null ? [] : [{id:axis.id,label:axis.label,points}];
-  });
-  const minimum=scored.length ? Math.min(...scored.map(row=>row.points)) : null;
-  return {scored:scored.length,mean:storyAverage(scored),lowest:scored.filter(row=>row.points===minimum)};
-}
+import {pointValue} from "../article-edits.mjs";
+export {pointScorecard} from "../article-edits.mjs";
 
 export function pointCounts() {
   return {compared:0,leftHigher:0,rightHigher:0,ties:0,unavailable:0,missing:0};

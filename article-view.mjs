@@ -2,7 +2,7 @@ import { axes, genreGuides, ratingDecision, ratings } from "./article-review.mjs
 import { citationRecord, currentFinding, paragraphs, locate } from "./writer-review.mjs";
 import { findingNote, passageNote, showWritingNotes, sourceReason, markChangedWords } from "./writer-view.mjs";
 import {materialPanel} from "./material-view.mjs";
-import { DraftDecisions } from "./article-edits.mjs";
+import { DraftDecisions, pointScorecard } from "./article-edits.mjs";
 import {changedWords, levelComparison} from "./comparison-core.mjs";
 
 function el(tag, text, name) {
@@ -33,6 +33,18 @@ function ratingLabel(word) {
 
 function pointLabel(row) {
   return row.points == null ? ratingLabel(row.rating) : row.rating + " (" + row.points + "/100)";
+}
+
+// In the editor each label belongs to the passage button itself. The
+// printable report uses the same wording before listing the passages.
+export function scoreCaption({scored, mean, lowest}) {
+  if (!scored) return {};
+  if (scored === 1) return {label:"Only score"};
+  if (lowest.length === scored) {
+    return {summary:mean == null ? "All recorded scores are equal." : "All five scores are equal."};
+  }
+  const rank = lowest.length > 1 ? "Tied lowest" : "Lowest";
+  return {label:mean == null ? rank + " of " + scored : rank};
 }
 
 function ratingBand(word) {
@@ -120,7 +132,7 @@ function ratingSource(reading, row, draft) {
   return panel;
 }
 
-function quality(reading, textarea, openPassage, onSelect, workflow) {
+function quality(reading, textarea, openPassage, onSelect, workflow, scorecard) {
   const {profile, genre} = reading;
   const box = el("details", null, "review-profile review-section");
   box.open = true;
@@ -169,7 +181,8 @@ function quality(reading, textarea, openPassage, onSelect, workflow) {
     }
     evidence.dataset.band = ratingBand(row.rating);
     onSelect(row);
-    selected.textContent = (first ? "Start here · " : "") + row.label + " · Paragraph " + row.paragraph;
+    const value = row.points == null ? ratingLabel(row.rating) : row.points + "/100";
+    selected.textContent = (first ? "Start here · " : "") + row.label + " · " + value + " · Paragraph " + row.paragraph;
     criterion.textContent = row.question;
     criterion.href = "quality-profile.html#" + row.id;
     criterion.setAttribute("aria-label", row.question + " Read the " + row.label + " criterion in a new tab.");
@@ -229,11 +242,14 @@ function quality(reading, textarea, openPassage, onSelect, workflow) {
   more.rel = "noopener";
   purpose.append(more);
 
-  // Show a practical revision first. Article type breaks ties. Unrated qualities have no plotted position.
+  // With all five scores, genre breaks exact ties. Otherwise use the
+  // editorial order for word ratings, including passages without points.
   const ordered = [guide.first, guide.next, ...profile.map(row => row.id)];
   const priorities = [...new Set(ordered)].map(id => profile.find(row => row.id === id));
-  const first = ["Limited", "Developing", "Mixed", "Insufficient evidence", "Standout", "Strong", "Not applicable"]
-    .map(label => priorities.find(row => row.rating === label)).find(Boolean);
+  const first = scorecard.mean != null
+    ? priorities.find(row => scorecard.lowest.some(low => low.id === row.id))
+    : ["Limited", "Developing", "Mixed", "Insufficient evidence", "Standout", "Strong", "Not applicable"]
+      .map(label => priorities.find(row => row.rating === label)).find(Boolean);
   select(first, true);
   box.append(intro, overview, purpose);
   return {box, refreshSource};
@@ -891,20 +907,20 @@ export function writerQuestionPanel(answer, locatePassage) {
   return section;
 }
 
-function editorDesk(reading, textarea, workflow, showAxis, previous, revision) {
+function editorDesk(reading, textarea, workflow, showAxis, previous, revision, scorecard) {
   const box = el("section", null, "editor-desk");
   box.setAttribute("aria-label", "Your editing plan");
   const summary = el("div", null, "draft-score-summary");
   const heading = el("h3", "Your second read");
   heading.tabIndex = -1;
   summary.append(heading);
-  if (reading.average != null) {
+  const {mean, scored, lowest} = scorecard;
+  if (mean != null) {
     const before = previous?.average;
-    const score = el("p", "Story quality · " + reading.average + "/100", "story-average");
+    const score = el("p", "Story quality · " + mean + "/100", "story-average");
     if (before != null) score.append(el("small", "Previous draft " + before + "/100"));
     summary.append(score);
   } else {
-    const scored = reading.profile.filter(row => row.points != null).length;
     let explanation;
     if (scored > 0) {
       explanation = scored + " of 5 dimensions have scores out of 100. A story average needs all five.";
@@ -916,10 +932,15 @@ function editorDesk(reading, textarea, workflow, showAxis, previous, revision) {
     summary.append(el("p", explanation, "score-explanation"));
   }
   const scoreList = el("ul", null, "component-scores");
+  const caption = scoreCaption(scorecard);
+  if (caption.summary) summary.append(el("p", caption.summary, "score-explanation"));
   for (const row of reading.profile) {
     const item = el("li");
     const score = row.points == null ? row.rating : row.points + "/100";
     const jump = button(row.label + " " + score, "score-link");
+    if (caption.label && lowest.some(low => low.id === row.id)) {
+      jump.prepend(el("span", caption.label, "score-context"), " ");
+    }
     jump.dataset.axis = row.id;
     jump.setAttribute("aria-controls", "quality-evidence");
     jump.addEventListener("click", () => showAxis(row.id));
@@ -932,9 +953,11 @@ function editorDesk(reading, textarea, workflow, showAxis, previous, revision) {
   }
   const radarLink = el("a", "View radar chart", "desk-chart-link");
   radarLink.href = "#review-quality-profile";
-  // Keep the reading and tab order stable when the keyboard or browser bars move.
+  // On short phones keep all five scores with their mean and leave room
+  // for the reporting question before the shortcut to the full chart.
   const shortScreen = window.matchMedia("(max-width: 44rem) and (max-height: 48rem)").matches;
-  if (!shortScreen) summary.append(scoreList, radarLink);
+  summary.append(scoreList);
+  if (!shortScreen) summary.append(radarLink);
   const changes = reading.plan.filter(edit => edit.kind !== "keep");
   const firstRead = el("div", null, "first-reading");
   firstRead.append(...openingPassages(reading,changes,workflow), decisionSection("What still needs checking","check"));
@@ -955,7 +978,7 @@ function editorDesk(reading, textarea, workflow, showAxis, previous, revision) {
   }
   if(revision) box.append(revisionComparison(revision.changes ?? revision.change,revision.conditions,previous,reading,revision.restore));
   box.append(firstRead);
-  if (shortScreen) box.append(scoreList, radarLink);
+  if (shortScreen) box.append(radarLink);
   if (material) box.append(material);
   box.append(body);
   if (!changes.length) return box;
@@ -982,6 +1005,7 @@ export function showArticle(container, reading, textarea, onEdit, options = {}) 
   const workflow = editingWorkflow(reading, textarea, onEdit, options, refreshReading);
   const structure = reading.structure && structureNote(reading.structure, textarea, reading.excerpt, workflow);
   let selectedPassage;
+  const scorecard = pointScorecard(reading.profile);
   const {box:profile, refreshSource}=quality(reading,textarea,openPassage,row => {
     selectedPassage = row;
     if (!structure) return;
@@ -992,7 +1016,7 @@ export function showArticle(container, reading, textarea, onEdit, options = {}) 
       quote.hidden = shared;
       line.querySelector("a").hidden = !shared;
     }
-  }, workflow);
+  }, workflow, scorecard);
   if (structure) structure.open = expandStructure;
   const count = reading.paragraphCount;
   const scopeLine = el("p", count + (count === 1 ? " paragraph" : " paragraphs") + " submitted. " +
@@ -1004,7 +1028,7 @@ export function showArticle(container, reading, textarea, onEdit, options = {}) 
       choice.click();
       // Centering a long source comparison can hide the score and its question.
       focusAt(profile.querySelector(".quality-evidence"));
-    }, previous, options.revision);
+    }, previous, options.revision, scorecard);
   const facts=el("details",null,"review-section fact-panel");
   const scoreVersion = el("p", "These scores describe the draft you submitted. Reread the revision when you finish editing.", "review-version");
   scoreVersion.hidden = true;
