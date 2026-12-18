@@ -589,6 +589,7 @@ textarea:focus {
 .quality-quote { padding-left: .8rem; margin: .7rem 0 0; border-left: 2px solid var(--accent); }
 .quality-evidence { margin: 0; padding: .85rem 1rem; background: var(--surface); border: 1px solid var(--border); border-radius: .35rem; }
 .quality-evidence h4 { margin: 0; font: 650 1rem/1.4 var(--font-sans); text-wrap: balance; }
+.rating-version { display: block; font-size: .85rem; color: var(--text-muted); }
 .quality-evidence p { margin: .45rem 0; }
 .quality-evidence .quality-question { color: var(--text-muted); font-size: .92rem; }
 .quality-evidence .quality-quote { margin: .7rem 0; }
@@ -599,6 +600,10 @@ textarea:focus {
 .quality-source blockquote { margin: .25rem 0 0; }
 .quality-controls { display: flex; flex-wrap: wrap; gap: 0 1.1rem; }
 .quality-controls .link-button { margin: 0; padding: .5rem 0; min-height: 44px; }
+.earlier-rating { margin-top: .6rem; padding-top: .85rem; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+.earlier-rating h5 { margin: 0; font: 650 .95rem/1.4 var(--font-sans); text-wrap: balance; }
+.earlier-rating blockquote { margin: .55rem 0; padding-inline-start: .8rem; border-inline-start: 2px solid var(--border); }
+.earlier-rating p:last-child { margin-bottom: 0; }
 @media (max-width: 48rem) {
   .profile-overview { grid-template-columns: minmax(0, 1fr); gap: .45rem; }
   .profile-overview .quality-chart { max-width: 26rem; }

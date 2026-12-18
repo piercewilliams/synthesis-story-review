@@ -132,7 +132,36 @@ function ratingSource(reading, row, draft) {
   return panel;
 }
 
-function quality(reading, textarea, openPassage, onSelect, workflow, scorecard) {
+function setRatingHeading(heading, row, version, first = false) {
+  const value = row.points == null ? ratingLabel(row.rating) : row.points + "/100";
+  const title = row.label + " · " + value + " · Paragraph " + row.paragraph;
+  if (version) heading.replaceChildren(el("span", version, "rating-version"), " " + title);
+  else heading.textContent = (first ? "Start here · " : "") + title;
+}
+
+// A reread can cite a different passage even if its score stayed the same.
+// Only the current reading owns editing, feedback and reporting controls.
+function earlierRating(before, row) {
+  const group = el("div", null, "earlier-rating");
+  group.setAttribute("role", "group");
+  group.setAttribute("aria-label", "Earlier draft");
+  const heading = el("h5");
+  setRatingHeading(heading, before, "Earlier draft");
+  group.append(heading);
+  if (before.quote === row.quote) {
+    if (before.reason === row.reason) {
+      group.append(el("p", "Both readings used the same words and explanation."));
+      return group;
+    }
+    group.append(el("p", "Both readings cited the same words."));
+  } else {
+    group.append(el("blockquote", before.quote));
+  }
+  group.append(el("p", before.reason));
+  return group;
+}
+
+function quality(reading, textarea, openPassage, onSelect, workflow, scorecard, previous) {
   const {profile, genre} = reading;
   const box = el("details", null, "review-profile review-section");
   box.open = true;
@@ -181,8 +210,10 @@ function quality(reading, textarea, openPassage, onSelect, workflow, scorecard) 
     }
     evidence.dataset.band = ratingBand(row.rating);
     onSelect(row);
-    const value = row.points == null ? ratingLabel(row.rating) : row.points + "/100";
-    selected.textContent = (first ? "Start here · " : "") + row.label + " · " + value + " · Paragraph " + row.paragraph;
+    const before = previous?.profile.find(prior => prior.id === row.id);
+    setRatingHeading(selected, row, before && "Revised draft", first);
+    evidence.querySelector(".earlier-rating")?.remove();
+    if (before) evidence.append(earlierRating(before, row));
     criterion.textContent = row.question;
     criterion.href = "quality-profile.html#" + row.id;
     criterion.setAttribute("aria-label", row.question + " Read the " + row.label + " criterion in a new tab.");
@@ -1016,7 +1047,7 @@ export function showArticle(container, reading, textarea, onEdit, options = {}) 
       quote.hidden = shared;
       line.querySelector("a").hidden = !shared;
     }
-  }, workflow, scorecard);
+  }, workflow, scorecard, previous);
   if (structure) structure.open = expandStructure;
   const count = reading.paragraphCount;
   const scopeLine = el("p", count + (count === 1 ? " paragraph" : " paragraphs") + " submitted. " +
