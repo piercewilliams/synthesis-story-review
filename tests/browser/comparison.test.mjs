@@ -444,13 +444,15 @@ test("a desk can total first visits offline without collecting story notes or co
   const url = new URL("../../evaluation/first-use-trial.html", import.meta.url).href;
   const result = page.getByRole("button", {name:"Download result without notes"});
   const effect = page.getByLabel("What part did the scores play");
+  const usefulness = page.getByLabel("How did the review affect your next edit?");
+  const freedom = page.getByLabel("How free did you feel to disagree?");
   const select = page.getByLabel("Could they explain");
   const time = page.getByLabel("Seconds to the first decision");
   const dir = await mkdtemp(join(tmpdir(),"story-review-totals-"));
   t.after(() => rm(dir,{recursive:true,force:true}));
   let saved = 0;
   async function readDownload(button) {
-    const waiting = page.waitForEvent("download");
+    const waiting = button.page().waitForEvent("download");
     await button.click();
     const download = await waiting;
     const path = join(dir, String(++saved));
@@ -459,13 +461,15 @@ test("a desk can total first visits offline without collecting story notes or co
   }
   const privateText = "Fictional private meeting note";
   const results = [];
-  for (const [outcome, seconds, reaction] of [
-    ["alone",0,"unchanged"], ["helped",31,"changed"], ["alone",null,""],
-    ["none",null,""], ["no-review",null,""]
+  for (const [outcome, seconds, reaction, useful, free] of [
+    ["alone",0,"unchanged","helped","free"], ["helped",31,"changed","helped","pressure"],
+    ["alone",null,"","",""], ["none",null,"","hindered",""], ["no-review",null,"","",""]
   ]) {
     await page.goto(url+"?visit="+results.length);
     assert.equal(await result.count(),1);
     assert.ok(await result.isDisabled());
+    assert.equal(await usefulness.count(),1);
+    assert.ok(await usefulness.isDisabled() && await freedom.isDisabled());
     await page.getByLabel("Session label").fill(privateText);
     await page.getByLabel("Before the review, what would they do").fill(privateText);
     await page.getByLabel("Example and what").fill(privateText);
@@ -473,8 +477,15 @@ test("a desk can total first visits offline without collecting story notes or co
     await select.selectOption(outcome);
     if (seconds!==null) await time.fill(String(seconds));
     if (reaction) await effect.selectOption(reaction);
+    assert.equal(await usefulness.isEnabled(), outcome!=="no-review");
+    assert.equal(await freedom.isEnabled(), outcome!=="no-review");
+    if (useful) await usefulness.selectOption(useful);
+    if (free) await freedom.selectOption(free);
     const data = JSON.parse(await readDownload(result));
-    assert.deepEqual(Object.keys(data).sort(),["effect","format","outcome","seconds","visit"]);
+    assert.deepEqual(Object.keys(data).sort(),["effect","format","freedom","outcome","seconds","usefulness","visit"]);
+    assert.equal(data.format,"story-review-trial/2");
+    assert.equal(data.usefulness,useful);
+    assert.equal(data.freedom,free);
     assert.equal(data.outcome,outcome);
     assert.equal(data.seconds,seconds);
     assert.equal(data.effect,reaction);
@@ -485,15 +496,27 @@ test("a desk can total first visits offline without collecting story notes or co
   await select.selectOption("helped");
   await time.fill("52");
   await effect.selectOption("changed");
+  await usefulness.selectOption("mixed");
+  await freedom.selectOption("unsure");
+  const desk = page.getByRole("button",{name:"Download desk observation"});
+  assert.match(await readDownload(desk),/Helped and hindered[\s\S]*Freedom to disagree\nI’m not sure/);
   const corrected = JSON.parse(await readDownload(result));
   assert.equal(corrected.visit, failed.visit);
   await select.selectOption("no-review");
   assert.deepEqual(JSON.parse(await readDownload(result)),failed);
+  assert.doesNotMatch(await readDownload(desk),/Freedom to disagree|Helped and hindered/);
 
-  const files = page.getByLabel("Choose session results");
-  const totals = page.locator("#trial-totals");
-  const save = page.getByRole("button",{name:"Download trial summary"});
-  const status = page.locator("#trial-status");
+  // The coordinator receives only the downloaded files in a separate worksheet.
+  const coordinator = await context.newPage();
+  coordinator.setDefaultTimeout(4500);
+  await coordinator.goto(url);
+  const label = coordinator.getByLabel("Session label");
+  assert.equal(await label.inputValue(),"");
+  await label.fill("Coordinator's own notes");
+  const files = coordinator.getByLabel("Choose session results");
+  const totals = coordinator.locator("#trial-totals");
+  const save = coordinator.getByRole("button",{name:"Download trial summary"});
+  const status = coordinator.locator("#trial-status");
   async function load(...data) {
     await files.setInputFiles(data.map((row,i)=>({name:"result-"+i+".json", mimeType:"application/json",
       buffer:Buffer.from(typeof row === "string" ? row : JSON.stringify(row))})));
@@ -504,17 +527,37 @@ test("a desk can total first visits offline without collecting story notes or co
   const summary = await readDownload(save);
   for (const line of ["Visits attempted: 5","Review opened: 4","No review: 1","Unaided: 2",
     "After help: 1","No decision after opening: 1","Timed decisions: 2 of 3","Median: 15.5 seconds",
+    "Answered: 3 of 4","Answered: 2 of 4","Helped me: 2","Got in my way: 1",
+    "I felt free to disagree: 1","I felt pressure to agree: 1","No answer recorded: 2",
     "Changed their choice: 1","Kept their choice: 1","Not recorded: 1"]) assert.ok(summary.includes(line),line);
-  assert.ok(!summary.includes(privateText) && !results.some(r=>summary.includes(r.visit)));
-  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
+  assert.ok(!summary.includes(privateText) && !summary.includes(await label.inputValue()) && !results.some(r=>summary.includes(r.visit)));
+  assert.ok(await coordinator.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
   await load(failed,corrected);
-  await page.getByText(/two different results for one visit/i).waitFor();
+  await status.getByText(/two different results for one visit/i).waitFor();
   assert.ok(await totals.isHidden() && await save.isDisabled());
+  for(const change of [{usefulness:"mixed"},{freedom:"unsure"}]) {
+    await load(results[0], {...results[0], ...change});
+    await status.getByText(/two different results for one visit/i).waitFor();
+    assert.ok(await save.isDisabled());
+  }
+  const early = {format:"story-review-trial/1",visit:results[0].visit,outcome:"alone",seconds:0,effect:"unchanged"};
+  await load(early,results[1],results[3],failed);
+  await totals.waitFor();
+  const mixed=await readDownload(save);
+  assert.ok(mixed.includes("Answered: 2 of 3") && mixed.includes("Answered: 1 of 3"));
+  assert.equal(mixed.split("Earlier worksheet: 1").length-1,2);
+  await load(corrected);
+  await totals.waitFor();
+  const unsure = await readDownload(save);
+  assert.ok(unsure.includes("Helped and hindered: 1") && unsure.includes("I’m not sure: 1"));
+  assert.equal(unsure.split("Answered: 1 of 1").length-1,2);
   for(const invalid of ["private free text", {...failed,note:privateText}, {...failed,seconds:0},
+    {...failed,freedom:"free"},{...failed,usefulness:"helped"},{...early,freedom:""},
+    {...results[0],usefulness:privateText},{...results[0],freedom:null},{...early,format:corrected.format},
     {...failed,effect:"changed"}, {...corrected,seconds:-1}, {...failed,outcome:"other"},
     {...failed,visit:"not a visit"}, {...failed,format:"unknown"}]) {
     await load(results[0],invalid);
-    await page.getByText(/choose only session results/i).waitFor();
+    await status.getByText(/choose only session results/i).waitFor();
     assert.ok(await totals.isHidden() && await save.isDisabled());
   }
   await load(results[2],failed);
@@ -527,7 +570,7 @@ test("a desk can total first visits offline without collecting story notes or co
   assert.equal(interrupted.seconds,null);
   assert.equal(interrupted.effect,"");
   await load(interrupted,results[0],results[3]);
-  await page.getByText("Outcome unknown",{exact:true}).waitFor();
+  await totals.getByText("Outcome unknown",{exact:true}).waitFor();
   const incomplete = await readDownload(save);
   for (const line of ["Visits attempted: 3","Review opened: 2","No review: 0","Outcome unknown: 1",
     "Timed decisions: 1 of 1","Median: 0 seconds"]) assert.ok(incomplete.includes(line),line);
@@ -535,9 +578,10 @@ test("a desk can total first visits offline without collecting story notes or co
   await load({...interrupted,seconds:0});
   await status.getByText(/choose only session results/i).waitFor();
   assert.ok(await totals.isHidden());
-  await page.getByRole("button",{name:"Clear trial summary"}).click();
+  await coordinator.getByRole("button",{name:"Clear trial summary"}).click();
   assert.ok(await totals.isHidden() && await save.isDisabled());
   assert.equal(await files.inputValue(),"");
+  assert.equal(await label.inputValue(),"Coordinator's own notes");
   assert.equal(await page.getByLabel("Session label").inputValue(),privateText);
   assert.deepEqual(traffic,[]);
 });
