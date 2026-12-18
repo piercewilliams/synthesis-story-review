@@ -884,6 +884,7 @@ async function runAnalysis(kind) {
     const conditions = prior ? changedReviewConditions(prior, {reviewer, input}) : null;
     const reviewedSnapshot = structuredClone(review);
     const keptPassages = keptDraft?.text === input.draft && keptDraft.edition === edition ? keptDraft.passages : [];
+    const feedback = publisher ? null : reporterFeedback(rubricVersion, sponsor);
     pendingRevision = null;
     showArticle(el.result,review,el.content,(decision)=>{
       if (decision?.keptPassages) keptDraft = {text:el.content.value, edition, passages:decision.keptPassages};
@@ -918,9 +919,10 @@ async function runAnalysis(kind) {
       previous: conditions?.length === 0 ? prior.reading : null,
       revision: prior ? {change:prior.change, changes:prior.changes, conditions, restore:() => restoreEarlierRevision(prior)} : null,
       keptPassages,
+      giveFeedback: feedback?.open,
       reviewAgain: () => runAnalysis("writing"),
     });
-    if (!publisher) el.result.append(reporterFeedback(rubricVersion,sponsor));
+    if (feedback) el.result.append(feedback.panel, feedback.dialog);
     const compare = $("compare-reviewed");
     if (privateCopy) {
       // The history module is served only by an authenticated installation with storage enabled.

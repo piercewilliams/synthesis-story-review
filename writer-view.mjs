@@ -97,12 +97,38 @@ export function findingNote(item, describe) {
   return panel;
 }
 
-// A new reading starts with an empty form. Draft and provider data never enter it.
+// A new reading gets its own notes. Keep them outside the review and saved history.
 export function reporterFeedback(rubric, installation) {
   const panel = element("details", "", "review-options");
   panel.id = "editor-feedback";
   panel.append(element("summary", "Give feedback on this reading"),
     element("p", "Did a suggestion help you make an edit, or did you have good reason to keep the original? Describe one decision. Your note stays in this tab until you copy it."));
+  feedbackFields(panel, rubric, installation);
+
+  const dialog = element("dialog", null, "passage-feedback");
+  dialog.setAttribute("aria-label", "Feedback on this passage");
+  const drafts = new WeakMap();
+  function open(passage, topic, opener) {
+    if (!drafts.has(passage)) drafts.set(passage, {});
+    const heading = element("div", null, "feedback-heading");
+    const close = button("Close feedback");
+    close.className = "link-button";
+    close.addEventListener("click", () => dialog.close());
+    heading.append(element("h3", topic), close);
+    dialog.replaceChildren(heading, element("blockquote", passage.quote),
+      element("p", "Only the preview is copied. Use public or invented examples. Nothing is sent."));
+    feedbackFields(dialog, rubric, installation, topic, drafts.get(passage));
+    opener.focus({preventScroll:true});
+    dialog.showModal();
+    dialog.scrollTop = 0;
+  }
+  dialog.addEventListener("close", () => {
+    if (!dialog.open) dialog.replaceChildren();
+  });
+  return {panel, dialog, open};
+}
+
+function feedbackFields(panel, rubric, installation, topic = "", draft = {}) {
   const typeLabel = element("label","How did the advice work?");
   const type = element("select");
   const placeholder=element("option","Choose one");
@@ -125,22 +151,30 @@ export function reporterFeedback(rubric, installation) {
   }
   panel.append(typeLabel);
   const judgment=field("What should the reviewer do here?",2);
-  const example=field("Example you can share (optional)",2);
-  panel.append(element("p","A published sentence or an invented example can show the editor’s choice. Leave out any names, notes or unpublished copy you want to keep private."));
-  const preview=field("Feedback to copy",3);
+  const example=topic ? null : field("Example you can share (optional)",2);
+  type.value = draft.type || "";
+  judgment.value = draft.judgment || "";
+  if (example) {
+    example.value = draft.example || "";
+    panel.append(element("p","A published sentence or an invented example can show the editor’s choice. Leave out any names, notes or unpublished copy you want to keep private."));
+  }
+  const preview=field("Feedback to copy",topic ? 5 : 3);
   preview.readOnly=true;
   const copy=button("Copy feedback");
   const status=element("p","","copy-status");
   status.setAttribute("role","status");
   function update() {
+    draft.type = type.value;
+    draft.judgment = judgment.value;
+    draft.example = example?.value || "";
     const decision=judgment.value.trim();
-    const sample=example.value.trim();
-    preview.value=decision && type.value ? [outcomes[type.value],decision,sample && "Example: "+sample,
-      "Editor rubric: "+rubric].filter(Boolean).join("\n\n") : "";
+    const sample=draft.example.trim();
+    preview.value=decision && type.value ? [outcomes[type.value],topic,decision,sample && "Example: "+sample,
+      "Editor rubric: "+rubric].filter(Boolean).join(topic ? "\n" : "\n\n") : "";
     copy.disabled=!preview.value;
     status.textContent="";
   }
-  for (const control of [type,judgment,example]) control.addEventListener("input",update);
+  for (const control of [type,judgment,example]) control?.addEventListener("input",update);
   copy.addEventListener("click",async()=>{
     try {
       await navigator.clipboard.writeText(preview.value);
@@ -162,7 +196,6 @@ export function reporterFeedback(rubric, installation) {
   }
   panel.append(copy,status,where);
   update();
-  return panel;
 }
 
 export function sourceReason(item) {
