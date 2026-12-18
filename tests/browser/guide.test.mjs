@@ -114,6 +114,8 @@ test("a detailed reading uses one pinned editorial review and the reporter's own
   assert.deepEqual(thirdPartyGuides, []);
   assert.match(requests[0].messages[1].content, /Branch desk log/iu);
   const report = await result.getAttribute("data-raw-markdown");
+  assert.match(report, /Story quality · 78\.8\/100[^\n]*\n\nLowest · Clarity 48\/100/);
+  assert.ok(await result.getByText("Lowest · Clarity 48/100",{exact:true}).isVisible());
   assert.match(report, /brass key/iu);
   assert.match(report, /twice as many people/iu);
   assert.match(report, /Fact check/u);
@@ -160,6 +162,97 @@ test("a first read shows change, keep and open reporting before a reporter choos
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.close();
   }
+});
+
+test("a phone tap or Enter opens the lowest score beside the average at its exact passage", async t => {
+  const mobile = process.env.STORY_REVIEW_TEST_BROWSER === "webkit";
+  const {browser, url} = await openSite(t, {}, mobile ? webkit : chromium);
+  const page = await browser.newPage(mobile ? devices["iPhone 13"] : {viewport:{width:1280,height:800}});
+  page.setDefaultTimeout(5000);
+  const {input, reply} = libraryTrial;
+  let profile, submissions = 0;
+  await page.route("**/api/review", route => {
+    if (route.request().method() !== "POST") return route.continue();
+    submissions++;
+    const request = route.request().postDataJSON();
+    assert.equal(request.draft, input.draft);
+    assert.equal(request.source.text, input.source.text);
+    return route.fulfill({json:{text:JSON.stringify({...reply,profile})}});
+  });
+  const desk = page.locator(".draft-score-summary");
+  const panel = page.getByRole("region",{name:"Passage behind the rating"});
+  const scores = desk.locator(".component-scores button");
+  const labels = desk.locator(".score-context");
+  const screen = process.env.STORY_REVIEW_TEST_SCREENSHOTS;
+  async function read(points) {
+    profile = reply.profile.map((row,i) => {
+      const n = points[i];
+      const rating = n == null ? "Insufficient evidence" : n >= 90 ? "Standout" :
+        n >= 75 ? "Strong" : n >= 60 ? "Mixed" : n >= 40 ? "Developing" : "Limited";
+      return {...row, points:n, rating};
+    });
+    await page.goto(url);
+    await page.locator("#content").fill(input.draft);
+    await page.locator("#source-name").fill(input.source.name);
+    await page.locator("#source-text").fill(input.source.text);
+    await page.locator("#analyze-button").click();
+    await page.waitForFunction(() => document.activeElement?.matches(".draft-score-summary h3"));
+    assert.equal(await page.locator(".component-scores button").count(),5);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  }
+  async function visit(id) {
+    const row = profile.find(r => r.id === id);
+    const button = desk.locator('.component-scores button[data-axis="'+id+'"]');
+    const before = submissions;
+    if (mobile) await button.tap();
+    else await button.press("Enter");
+    assert.equal(await panel.locator("mark").textContent(), row.quote);
+    const heading = await panel.locator("h4").innerText();
+    assert.ok(heading.includes(row.points+"/100") && heading.includes("Paragraph "+row.paragraph), heading);
+    assert.ok(await panel.evaluate(node => document.activeElement === node));
+    for (const part of ["h4","mark"]) {
+      const rect = await panel.locator(part).boundingBox();
+      assert.ok(rect.y >= -1 && rect.y + rect.height <= page.viewportSize().height,part);
+    }
+    assert.equal(await page.locator("#content").inputValue(), input.draft);
+    assert.equal(await page.locator("#source-text").inputValue(), input.source.text);
+    assert.equal(submissions, before);
+  }
+
+  await read([90,85,80,40,90]);
+  assert.match(await desk.locator(".story-average").innerText(), /77\/100/);
+  if (screen) await page.screenshot({path:join(screen,"opening-"+page.viewportSize().width+".png"),scale:"css"});
+  assert.deepEqual(await labels.allTextContents(), ["Lowest"]);
+  assert.match(await scores.nth(3).innerText(), /Lowest\s*Clarity 40\/100/);
+  await visit("clarity");
+  if (screen) await page.screenshot({path:join(screen,"passage-"+page.viewportSize().width+".png"),scale:"css"});
+
+  // Both are Developing. Genre priority must not obscure the lower point score.
+  await read([90,56,80,40,90]);
+  assert.equal(await panel.locator("mark").textContent(), profile[3].quote);
+  await read([90,40,80,40,90]);
+  assert.deepEqual(await labels.allTextContents(), ["Tied lowest","Tied lowest"]);
+  await visit("contribution");
+  await visit("clarity");
+
+  await page.setViewportSize({width:320,height:568});
+  await read([90,85,80,0,90]);
+  assert.equal(await scores.count(),5);
+  assert.match(await scores.nth(3).innerText(), /Lowest\s*Clarity 0\/100/);
+  assert.ok(await labels.evaluate(node=>node.getBoundingClientRect().bottom<=innerHeight));
+  await visit("clarity");
+  await read([null,85,80,40,90]);
+  assert.equal(await desk.locator(".story-average").count(),0);
+  assert.deepEqual(await labels.allTextContents(),["Lowest of 4"]);
+  await read([null,40,80,40,90]);
+  assert.deepEqual(await labels.allTextContents(),["Tied lowest of 4","Tied lowest of 4"]);
+  await read([null,null,80,null,null]);
+  assert.deepEqual(await labels.allTextContents(),["Only score"]);
+  await read([80,80,80,80,80]);
+  assert.equal(await labels.count(),0);
+  assert.match(await desk.innerText(),/All five scores are equal/);
+  assert.equal(submissions,8);
+  await page.close();
 });
 
 test("a long source comparison opens at the rating heading on a phone and desktop", async t => {
@@ -1187,9 +1280,12 @@ test("a reader can open the scoring answer directly and understand the separate 
   assert.match(opening, /average needs all five/i);
   assert.doesNotMatch(opening, /our library feature|brass key/i);
   assert.match(await answer.innerText(), /clarity is 48/i);
+  assert.match(await answer.innerText(), /Lowest.*sentence/s);
+  assert.match(await answer.innerText(), /tie for lowest/);
   assert.match(await answer.innerText(), /passage/i);
   await page.goto(url+"/quality-profile.html#rings");
   const levels = page.locator('section[aria-labelledby="rings"]');
+  assert.match(await levels.innerText(), /missing score never counts as zero/i);
   assert.doesNotMatch(await levels.innerText(), /the library feature/i);
 });
 
@@ -2354,7 +2450,7 @@ test("an unavailable browser check explains that the article was never sent", as
 });
 
 test("a reporter sees the story score and first change, owns the wording, and can compare a revision", async t => {
-  const {browser,url}=await openSite(t);
+  const {browser,url}=await openSite(t,{},process.env.STORY_REVIEW_TEST_BROWSER==="webkit" ? webkit : chromium);
   for (const viewport of [{width:1280,height:720},{width:390,height:844}]) {
     const page=await browser.newPage({viewport});
     const requests=[];
@@ -2367,6 +2463,8 @@ test("a reporter sees the story score and first change, owns the wording, and ca
         clarity.points=68;
         clarity.rating="Mixed";
         clarity.quote="The gate counted entries, including repeat visits.";
+        clarity.reason="Readers can tell what the gate counted. They still need the duration of each count.";
+        clarity.nextStep="Give the hours for each evening.";
         const engagement=reply.profile.find(row=>row.id==="engagement");
         engagement.points=90;
         reply.structure=undefined;
@@ -2381,6 +2479,7 @@ test("a reporter sees the story score and first change, owns the wording, and ca
     const desk=page.getByRole("region",{name:"Your editing plan"});
     await desk.getByText("Story quality · 78.8/100").waitFor();
     assert.equal(await desk.locator(".component-scores li").count(),5);
+    assert.equal(await page.locator(".earlier-rating").count(),0);
     const first=desk.locator(".draft-edits > li").first();
     assert.match(await desk.locator(".review-change").innerText(),/twice as many people/);
     assert.match(await first.innerText(),/12 entries in one hour/);
@@ -2431,13 +2530,35 @@ test("a reporter sees the story score and first change, owns the wording, and ca
     assert.match(await comparison.innerText(),/Clarity rose\. Engaging writing fell/);
     assert.equal(await desk.locator(".component-scores").getByText("unchanged",{exact:true}).count(),3);
     if(process.env.STORY_REVIEW_TEST_SCREENSHOTS) await comparison.screenshot({path:join(process.env.STORY_REVIEW_TEST_SCREENSHOTS,"revision-tradeoffs-"+viewport.width+".png")});
+    const panel=page.getByRole("region",{name:"Passage behind the rating"});
+    const earlier=panel.getByRole("group",{name:"Earlier draft"});
+    const clarity=libraryTrial.reply.profile.find(row=>row.id==="clarity");
+    const current=desk.locator(".component-scores button[data-axis=clarity]");
+    if (viewport.width<500) await current.click();
+    else await current.press("Enter");
+    assert.ok(await earlier.isVisible(),"Opening a score should also show the earlier judgment");
+    assert.match(await panel.locator("h4").innerText(),/Revised draft\s+Clarity · 68\/100 · Paragraph 2/);
+    assert.equal(await panel.locator("mark").innerText(),"The gate counted entries, including repeat visits.");
+    assert.match(await panel.locator(".quality-reason").innerText(),/duration of each count/);
+    assert.match(await earlier.locator("h5").innerText(),/Earlier draft\s+Clarity · 48\/100 · Paragraph 2/);
+    assert.equal(await earlier.locator("blockquote").textContent(),clarity.quote);
+    assert.ok((await earlier.innerText()).includes(clarity.reason));
+    assert.equal(await earlier.locator("button, a, input, textarea").count(),0);
+    assert.ok(await panel.evaluate(node=>document.activeElement===node && document.documentElement.scrollWidth<=innerWidth));
+    if(process.env.STORY_REVIEW_TEST_SCREENSHOTS) await panel.screenshot({path:join(process.env.STORY_REVIEW_TEST_SCREENSHOTS,"rating-reread-"+viewport.width+".png")});
+    await desk.locator(".component-scores button[data-axis=engagement]").click();
+    assert.match(await earlier.innerText(),/Engaging writing · 94\/100 · Paragraph 9/);
+    assert.match(await earlier.innerText(),/same words and explanation/);
+    assert.equal(await earlier.locator("blockquote").count(),0);
+    assert.ok(!(await panel.innerText()).includes(clarity.quote));
+    assert.equal(await field.inputValue(),requests[1].draft);
     assert.equal(requests.length,2);
     await page.close();
   }
 });
 
 test("the full library revision shows the actual repair with flat scores and requires the reporter to confirm its source",async t=>{
-  const {browser,url}=await openSite(t);
+  const {browser,url}=await openSite(t,{},process.env.STORY_REVIEW_TEST_BROWSER==="webkit" ? webkit : chromium);
   const {draft,source}=libraryTrial.input, edit=libraryTrial.reply.plan[0];
   const newClaim=edit.replacement.split(". ")[0]+".", record=source.text.split("\n\n")[0];
   for(const viewport of [{width:1280,height:800},{width:390,height:844}]) {
@@ -2472,6 +2593,13 @@ test("the full library revision shows the actual repair with flat scores and req
     assert.deepEqual(requests.map(i=>i.draft),[draft,revised]);assert.deepEqual(requests.map(i=>i.source),[source,source]);
     assert.equal(await page.locator(".component-scores small").allTextContents().then(values=>values.filter(x=>x==="unchanged").length),5);
     assert.equal(await change.locator(".source-citation").textContent(),record);
+    await page.locator(".component-scores button[data-axis=clarity]").click();
+    const panel=page.getByRole("region",{name:"Passage behind the rating"});
+    assert.match(await panel.locator("h4").innerText(),/Revised draft\s+Clarity · 48\/100/);
+    assert.equal(await panel.locator("mark").textContent(),edit.replacement);
+    assert.equal(await panel.locator(".earlier-rating blockquote").textContent(),edit.quote);
+    assert.match(await panel.locator(".earlier-rating").innerText(),/Clarity · 48\/100/);
+    assert.match(await panel.locator(".quality-reason").innerText(),/length of each counting period/);
     assert.doesNotMatch(await change.innerText(),/You confirmed support/);
     await change.getByRole("button",{name:"Review this source match"}).click();
     await page.getByRole("button",{name:"This source applies",exact:true}).filter({visible:true}).click();
@@ -2518,6 +2646,8 @@ test("revision retry preserves the text pair, while changed reporting withholds 
   await page.getByLabel("Passage from the record").fill(laterRecord.text);
   await page.getByRole("button",{name:"Review my draft",exact:true}).click();
   await change.getByText(/cannot be compared.*reporting record/).waitFor();
+  await page.locator(".component-scores button[data-axis=clarity]").click();
+  assert.equal(await page.locator(".earlier-rating").count(),0);
   assert.deepEqual(requests.map(r=>r.source),[source,source,laterRecord]);
   assert.equal(await page.locator(".component-scores small").count(),0);
   assert.match(await change.innerText(),/no source match/);
@@ -2663,9 +2793,13 @@ test("the first editor screen lets a writer give feedback on one passage without
   await plan.getByText("Story quality · 78.8/100").waitFor();
   await page.waitForFunction(() => document.activeElement?.matches(".draft-score-summary h3"));
   assert.equal(await plan.locator(".component-scores button:visible").count(),5);
+  if (process.env.STORY_REVIEW_TEST_SCREENSHOTS) {
+    await page.screenshot({path:join(process.env.STORY_REVIEW_TEST_SCREENSHOTS,"first-screen-"+page.viewportSize().width+".png"),scale:"css"});
+  }
   for (const section of [".review-change", ".review-keep", ".review-check"]) {
     const text = plan.locator(section).locator("blockquote,p").last();
-    assert.ok(await text.evaluate(el => el.getBoundingClientRect().bottom <= innerHeight), section);
+    const [bottom, height] = await text.evaluate(el => [el.getBoundingClientRect().bottom, innerHeight]);
+    assert.ok(bottom <= height, section+" ends at "+bottom+" on "+height);
   }
   const network = [];
   page.on("request",req=>network.push(req.url()));

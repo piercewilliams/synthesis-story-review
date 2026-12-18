@@ -1,13 +1,20 @@
 import { ratingDecision } from "./article-review.mjs";
-import { factLabels } from "./article-view.mjs";
+import { pointScorecard } from "./article-edits.mjs";
+import { factLabels, scoreCaption } from "./article-view.mjs";
 
 // Both the printable report and the browser show the reviewer's validated passages.
 function reportSections(review) {
   const sections = [];
   const add = (tag, text) => { if (text) sections.push({tag, text}); };
   add("h3", "Writing quality");
-  add("p", review.average == null ? "An average requires point scores on all five dimensions."
-    : "Story quality · " + review.average + "/100 (equal average of five dimensions).");
+  const scores = pointScorecard(review.profile);
+  add("p", scores.mean == null ? "An average requires point scores on all five dimensions."
+    : "Story quality · " + scores.mean + "/100 (equal average of five dimensions).");
+  const caption = scoreCaption(scores);
+  if (caption.summary) add("p", caption.summary);
+  if (caption.label) {
+    add("p", caption.label + " · " + scores.lowest.map(row => row.label + " " + row.points + "/100").join(", "));
+  }
   add("p", review.takeaway);
   if (review.writerAnswer) {
     const {question,text,passage,evidence} = review.writerAnswer;
