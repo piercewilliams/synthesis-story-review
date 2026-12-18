@@ -24,6 +24,8 @@
     .help { margin: .3rem 0 .7rem; font-size: .94rem; }
     #elapsed { max-width: 8rem; }
     textarea:read-only, input:disabled, select:disabled { background: #f2f1ec; color: #444; }
+    fieldset { margin: 1.25rem 0; padding: .5rem 1rem 1rem; min-width: 0; border: 1px solid #b2c7ba; }
+    legend { font-weight: 650; padding: 0 .4rem; }
     #before-note { margin-top: .4rem; }
     a { color: #24553b; text-underline-offset: .16em; }
     #trial { border-top: 1px solid #a3b2a8; margin-top: 2rem; }
@@ -105,11 +107,32 @@
     <textarea id="miss" rows="2"></textarea>
     <label for="friction">Where did they need help? How did the advice sound?</label>
     <textarea id="friction" rows="2"></textarea>
+    <fieldset>
+      <legend>The writer’s experience (optional)</legend>
+      <p class="help" id="experience-help">Choose the visit outcome above. If the review opened, ask the writer these questions after they finish. They can skip either one. Record only answers they want the trial team to see.</p>
+      <label for="usefulness">How did the review affect your next edit?</label>
+      <select id="usefulness" disabled aria-describedby="experience-help">
+        <option value="">No answer recorded</option>
+        <option value="helped">Helped me</option>
+        <option value="hindered">Got in my way</option>
+        <option value="mixed">Helped and hindered</option>
+        <option value="neutral">Made no difference</option>
+        <option value="unsure">I’m not sure</option>
+      </select>
+      <label for="freedom">How free did you feel to disagree?</label>
+      <select id="freedom" disabled aria-describedby="experience-help">
+        <option value="">No answer recorded</option>
+        <option value="free">I felt free to disagree</option>
+        <option value="pressure">I felt pressure to agree</option>
+        <option value="mixed">It varied by suggestion</option>
+        <option value="unsure">I’m not sure</option>
+      </select>
+    </fieldset>
     <p>The desk observation stays with you. If the review never opened, the download keeps the initial note and any trouble the reporter encountered. It leaves out answers about the review.</p>
     <button type="button" class="primary" id="save">Download desk observation</button>
     <p role="status" id="save-status"></p>
     <h3>One result for the trial</h3>
-    <p id="result-help">Choose what happened above, including a visit where the review never opened. This separate file contains the outcome, any decision time and the answer you selected about the scores. A random code keeps repeat downloads from counting twice. Keep the file with the trial team.</p>
+    <p id="result-help">This file includes the outcome, any decision time and the selected answers about the scores, the next edit and freedom to disagree. Include visits where the review never opened. A random code keeps repeat downloads from counting twice. Keep the file with the trial team.</p>
     <button type="button" id="save-result" disabled aria-describedby="result-help">Download result without notes</button>
     <p role="status" id="result-status"></p>
   </section>
@@ -138,6 +161,10 @@
   const field = id => document.getElementById(id);
   const outcome = field("outcome");
   const effect = field("effect");
+  const experience = [
+    [field("usefulness"), "Effect on the next edit"],
+    [field("freedom"), "Freedom to disagree"]
+  ];
   const hasDecision = value => value === "alone" || value === "helped";
   const hasReview = value => hasDecision(value) || value === "none";
   const elapsed = field("elapsed");
@@ -166,6 +193,10 @@
     field("decision").disabled = Boolean(outcome.value) && !hasDecision(outcome.value);
     const decision = hasDecision(outcome.value);
     effect.disabled = !decision;
+    for (const [control] of experience) {
+      control.disabled = !hasReview(outcome.value);
+      if (control.disabled) control.value = "";
+    }
     field("save-result").disabled = !outcome.value;
     elapsed.disabled = !decision;
     if (decision && startedAt !== null) {
@@ -205,6 +236,7 @@
       ["Decision and reason", field("decision").disabled ? "No decision observed" : answer("decision")],
       ["Reaction to the five scores", answer("reaction")],
       ...(!effect.disabled ? [["Effect reported by the writer", choice(effect)]] : []),
+      ...experience.filter(([control]) => !control.disabled).map(([control, title]) => [title, choice(control)]),
       ["Change and factual accuracy", answer("change")], ["Keep", answer("keep")],
       ["Miss or disputed rating", answer("miss")]
     );
@@ -234,9 +266,9 @@
 
   // A tab represents one visit. A corrected download keeps the same code.
   const visit = crypto.randomUUID();
-  const format = "story-review-trial/1";
+  const format = "story-review-trial/2";
   const resultStatus = field("result-status");
-  for (const control of [outcome, elapsed, effect]) {
+  for (const control of [outcome, elapsed, effect, ...experience.map(([control]) => control)]) {
     control.addEventListener("input", () => { resultStatus.textContent = ""; });
   }
   field("save-result").addEventListener("click", () => {
@@ -247,6 +279,7 @@
       return;
     }
     const record = {format, visit, outcome:outcome.value, seconds, effect:effect.disabled ? "" : effect.value};
+    for (const [control] of experience) record[control.id] = control.disabled ? "" : control.value;
     download("trial-result-"+visit.slice(0,8)+".json", JSON.stringify(record), "application/json");
     resultStatus.textContent = "Downloaded one result. Your notes and any example remain separate.";
   });
@@ -262,16 +295,26 @@
     // Never parse narrative exports or display text from a selected file.
     if (file.size > 2048) return null;
     const row = JSON.parse(await file.text());
-    if (!row || row.format !== format || Object.keys(row).length !== 5 ||
+    // Some desks have the first worksheet, which never asked these two questions.
+    const early = row?.format === "story-review-trial/1";
+    if (!row || (!early && row.format !== format) || Object.keys(row).length !== (early ? 5 : 5 + experience.length) ||
         typeof row.visit !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(row.visit) ||
         !["alone","helped","none","no-review","unknown"].includes(row.outcome) ||
         !["","changed","unchanged","unsure","unseen"].includes(row.effect) ||
         !(row.seconds === null || (Number.isSafeInteger(row.seconds) && row.seconds >= 0)) ||
         (!hasDecision(row.outcome) && (row.seconds !== null || row.effect !== ""))) return null;
+    if (!early) {
+      for (const [control] of experience) {
+        const value = row[control.id];
+        if (![...control.options].some(option => option.value === value) ||
+            (!hasReview(row.outcome) && value !== "")) return null;
+      }
+    }
     return row;
   }
 
   function showSummary(visits) {
+    const opened = visits.filter(row => hasReview(row.outcome));
     const decisions = visits.filter(row => hasDecision(row.outcome));
     const times = decisions.map(row => row.seconds).filter(s => s !== null).sort((a,b) => a-b);
     const count = key => visits.filter(row => row.outcome === key).length;
@@ -284,7 +327,7 @@
     }
     // Build the screen and the note-free download from the same counts.
     const sections = [
-      ["First visits", [["Visits attempted", visits.length], ["Review opened", decisions.length+count("none")],
+      ["First visits", [["Visits attempted", visits.length], ["Review opened", opened.length],
         ["No review", count("no-review")], ["Outcome unknown", count("unknown")]]],
       ["First decision", [["Unaided", count("alone")], ["After help", count("helped")], ["No decision after opening", count("none")]]],
       ["Time to first decision", timing],
@@ -292,6 +335,16 @@
         ["Changed their choice", responses("changed")], ["Kept their choice", responses("unchanged")],
         ["Unsure", responses("unsure")], ["Didn’t see the scores", responses("unseen")], ["Not recorded", responses("")]]]
     ];
+    // Include everyone who saw advice, even if they never reached a decision.
+    for (const [control, title] of experience) {
+      const answers = opened.map(row => row[control.id]);
+      const rows = [["Answered", answers.filter(Boolean).length+" of "+opened.length]];
+      for (const option of control.options) {
+        rows.push([option.textContent, answers.filter(value => value === option.value).length]);
+      }
+      if (answers.includes(undefined)) rows.push(["Earlier worksheet", answers.filter(value => value === undefined).length]);
+      sections.push([title, rows]);
+    }
     const report = ["Synthesis Story Review — first visits"];
     for (const [heading, rows] of sections) {
       const title = document.createElement("h3");
@@ -340,7 +393,7 @@
         return;
       }
       const prior = visits.get(row.visit);
-      if (prior && (prior.outcome !== row.outcome || prior.seconds !== row.seconds || prior.effect !== row.effect)) {
+      if (prior && Object.keys(row).some(key => prior[key] !== row[key])) {
         trialStatus.textContent = "Two different results for one visit ("+row.visit.slice(0,8)+"). Select only the correct copy with the other results.";
         return;
       }

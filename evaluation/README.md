@@ -26,17 +26,21 @@ Open the [first-use worksheet](first-use-trial.html) on the observer’s screen.
 
 When the review opens, time the first decision. Then ask what part the five scores played. A reporter might keep the lead because the reporting supports it, even if a score suggests a rewrite. Record their reason. The editor shows advice and ratings together, so a change of mind alone cannot tell you which mattered.
 
+After the writer finishes, ask how the review affected their next edit and how free they felt to disagree. Let them answer in their own words before offering choices. Explain that the trial team will see the selected answers together for that visit. Leave either blank if they prefer. A writer might welcome a question about the lead and feel pushed to accept the proposed rewrite. Record both reactions even if they made no edit.
+
 Download the desk observation before closing the tab. If the review never opened, record where the reporter got stuck. The download omits answers about a review they couldn’t see. The separate suggestion download contains only the example the reporter agreed to share.
 
 ### Summarize a trial across desks
 
 Start a fresh worksheet tab for each visit. Choose the outcome, including a visit where the review never opened. If you lost contact before finding out what happened, choose **Visit started, outcome unknown**. Keeping the original passage counts as a decision. Record the scores’ influence only from the reporter’s own account.
 
-Choose **Download result without notes** for each visit. Give the trial coordinator only that JSON file through the desk’s agreed channel. It carries a random visit code, the outcome, any time to a decision and the selected response about the scores. Keep the written observation with the desk. A new download in the same tab corrects the same visit.
+Choose **Download result without notes** for each visit. Give the trial coordinator only that JSON file through the desk’s agreed channel. It carries a random visit code, the outcome, any time to a decision and the selected answers about the scores, usefulness and freedom to disagree. Keep the written observation with the desk. A new download in the same tab corrects the same visit.
 
 In **Combine results from several visits**, choose all the result files together. Each selection replaces the previous one. Identical copies count once. If two copies disagree, choose the correct file and select the group again. Invalid files stop the summary so an attempt can’t disappear unnoticed.
 
 **Download trial summary** gives counts and the median time for decisions with recorded times. A recorded zero counts. A missing time stays missing. The summary contains no visit codes, free text or individual ratings. The worksheet runs offline and sends nothing.
+
+Read each experience question against the number of visits where a review opened, including visits without a decision. **Earlier worksheet** counts visits recorded before these questions existed. **No answer recorded** means the question was available and left blank. A writer who selected **I’m not sure** answered the question. Use the current worksheet to combine files from both editions.
 
 ## Give independent editors the ballot
 
