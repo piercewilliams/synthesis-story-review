@@ -18,14 +18,25 @@ The release builder copies the standalone review renderer and its dependencies a
 
 The block adapter maps story offsets to Gutenberg client IDs. Text changes use WordPress rich-text operations so links and inline emphasis stay attached. If the block is shared, locked or different from the reviewed copy, the reporter can copy the finding and edit manually. An accepted change participates in ordinary WordPress autosave. Story Review does not call Save, Update or Publish.
 
+## Checking a revision
+
+On a phone, open **Options → Panels → Story Review**. Select a score to inspect the passage behind it. **Lowest** and **Tied lowest** identify where the reader may need help. **Feedback** opens a private note for a single finding. Its copy preview contains the writer's comments and a location label. The plugin leaves out the quoted passage and the reporting.
+
+After choosing **Use** or **Adapt**, select **Review this revision** in **Your editing decisions**. Each reread uses the site's connection. The comparison shows changed words and any newly checked evidence. When the reviewer, configuration, assignment, scope or reporting differs, the panel withholds score changes. A matching pair lets you select a rating to compare both explanations. Restore checks the current block tree and permissions before reversing the panel's edits. Editing the post independently protects those newer changes.
+
+For a no-key demonstration, open **Tools → Story Review** and choose **Use** on the attendance claim. **Compare the saved readings** opens a second worked review of that exact revision. Changing other words keeps the practice copy editable without assigning it a result from the example.
+
 ## Checking a build
 
 Run the packaging tests from the repository root. They require PHP on the command path or the `PHP_BINARY` environment variable pointing to a PHP executable. The tests compare the packaged adapter with the standalone reviewer for a full story, an excerpt, a question from the writer, an ordered guide, independent FAQ answers, question headings without an assigned reading order, linked records, page components, sports listings and Unicode text.
 
 ~~~sh
 node --test integrations/wordpress/tests/package.test.mjs
+node --test tests/browser/wordpress.test.mjs
 node integrations/wordpress/tests/request-cases.mjs /tmp/story-review-requests.json
 ~~~
+
+The browser test uses the locked dependencies under `tests/browser` and the installed Playwright Chromium executable. It loads the packaged modules with network requests intercepted. Set `STORY_REVIEW_TEST_BROWSER=webkit` for WebKit. Check the sidebar separately on a disposable WordPress site with the block editor active. Verify that a failed reread retains the draft and that a subsequent manual edit prevents a restore.
 
 On a disposable WordPress site running this exact ZIP, run the PHP parity check using WP-CLI. The two arguments are paths visible to that site.
 

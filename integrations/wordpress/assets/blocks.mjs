@@ -74,7 +74,32 @@ export function editorBridge(wp, initial, selection) {
   const dispatch = () => wp.data.dispatch("core/block-editor");
   const owner = (snapshot,range) => range && snapshot.rows.find(row=>row.start<=range.start && row.end>=range.end);
   const originals = new Map();
+  // Only restore operations made by this reading. The immutable block tree
+  // also tracks changes such as a new link that leave the plain text intact.
+  let expected=data().getBlocks();
+  const history=[];
+  function record(step) {
+    history.push(step);
+    expected=data().getBlocks();
+  }
   return {
+    matches() {
+      return expected===data().getBlocks();
+    },
+    restore() {
+      if (!history.length || expected!==data().getBlocks() ||
+          history.some(step=>!editable(wp,step.id,step.move))) return false;
+      // Batch store notifications. Never replace whole blocks or undo an
+      // unrelated change from the WordPress undo stack.
+      wp.data.batch(()=>{
+        for (const step of history.slice().reverse()) {
+          if (step.move) dispatch().moveBlocksToPosition([step.id],step.parent,step.parent,step.index);
+          else dispatch().updateBlockAttributes(step.id,{[step.attribute]:step.value});
+        }
+      });
+      history.length=0;
+      return current().draft===initial.draft;
+    },
     find(range) {
       const now=current(), row=owner(now,range);
       if (!row || now.draft.slice(range.start,range.end)!==range.text) return false;
@@ -87,7 +112,8 @@ export function editorBridge(wp, initial, selection) {
     commit({action,item,before,after,range}) {
       const now=current(), row=owner(now,range), original=owner(initial,item);
       const moving=item.kind==="move";
-      if (now.draft!==before || !row || !original || original.id!==row.id || row.readOnly || !editable(wp,row.id,moving)) throw new Error(controlledText);
+      if (expected!==data().getBlocks() || now.draft!==before || !row || !original || original.id!==row.id ||
+          original.attribute!==row.attribute || row.readOnly || !editable(wp,row.id,moving)) throw new Error(controlledText);
       if (moving) {
         const rows=now.rows;
         if (rows.some(r=>r.text.includes("\n") || rows.filter(x=>x.id===r.id).length!==1) || new Set(rows.map(r=>r.text)).size!==rows.length) throw new Error(controlledText);
@@ -100,7 +126,9 @@ export function editorBridge(wp, initial, selection) {
         const siblings=store.getBlockOrder(parent);
         if (span.some((r,i)=>store.getBlockRootClientId(r.id)!==parent || siblings.indexOf(r.id)!==siblings.indexOf(span[0].id)+i)) throw new Error(controlledText);
         const index=siblings.indexOf(rows[to].id);
+        const oldIndex=siblings.indexOf(row.id);
         dispatch().moveBlocksToPosition([row.id],parent,parent,index);
+        record({id:row.id,move:true,parent,index:oldIndex});
         return;
       }
       const start=range.start-row.start, end=range.end-row.start;
@@ -126,7 +154,9 @@ export function editorBridge(wp, initial, selection) {
       const updated=wp.richText.insert(rich,insertion,start,end);
       const html=wp.richText.toHTMLString({value:updated});
       if (wp.richText.create({html}).text!==before.slice(row.start,range.start)+value+before.slice(range.end,row.end)) throw new Error(controlledText);
+      const valueBefore=data().getBlock(row.id).attributes[row.attribute];
       dispatch().updateBlockAttributes(row.id,{[row.attribute]:html});
+      record({id:row.id,attribute:row.attribute,value:valueBefore});
       if (action==="undo") originals.delete(key);
       else originals.set(key,{formats,style:JSON.stringify(formats)});
     }
