@@ -85,6 +85,10 @@ test("installed PHP keeps WordPress login material out of review receipts and fi
   }
 });
 
+test("network activation and deactivation manage cleanup across sites without changing local activations",async()=>{
+  await run(process.env.PHP_BINARY || "php",[fileURLToPath(new URL("network-lifecycle.php",import.meta.url)),target]);
+});
+
 test("the packaged PHP request matches the standalone reading order and reporting records",async()=>{
   const fixtures=join(folder,"requests.json");
   await run(process.execPath,[fileURLToPath(new URL("request-cases.mjs",import.meta.url)),fixtures]);

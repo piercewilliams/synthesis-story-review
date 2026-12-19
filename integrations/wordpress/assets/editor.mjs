@@ -5,6 +5,7 @@ import {reporterFeedback} from "../engine/writer-view.mjs";
 import {changedReviewConditions} from "../engine/article-edits.mjs";
 import {blockSnapshot,editorBridge} from "./blocks.mjs";
 import {serviceReading} from "./service-reading.mjs";
+import {reportingPanel} from "./reporting.mjs";
 
 const config=window.synthesisStoryReview, wp=window.wp;
 function asset(path) {
@@ -220,6 +221,7 @@ function mountEditor(host,postId,wp) {
     const selected=blocks().getSelectedBlockClientId();
     if (selected) chosen=selected;
     const snapshot=blockSnapshot(wp,scope.value==="excerpt" ? (chosen || "no-selection") : null);
+    reporting.setDraft(snapshot.draft);
     const words=snapshot.draft.trim().split(/\s+/u).filter(Boolean).length;
     const name=post().getEditedPostAttribute("title") || "Untitled post";
     count.textContent=name+" · "+words+" words"+(scope.value==="excerpt"?" in the selected excerpt":" in the current post")+
@@ -227,19 +229,8 @@ function mountEditor(host,postId,wp) {
   };
   const genre=field(form,"Article type","select");
   for (const g of genres) {const o=node("option",g==="Auto"?"Identify from my story":g);o.value=g;genre.append(o);}
-  const sources=node("fieldset"); sources.append(node("legend","Reporting to check"));
-  const fields=[];
-  function addSource() {
-    if(fields.length>=32) return;
-    const group=node("div",null,"source-input");
-    const name=field(group,"Name of the record","input"), text=field(group,"Passage from the record");
-    const url=field(group,"Link to this record (optional)","input");
-    url.type="url"; url.maxLength=4096;
-    text.rows=3; sources.append(group); fields.push({name,text,url});
-  }
-  addSource();
-  const add=button("Add another record",addSource);
-  form.append(sources,add);
+  const reporting=reportingPanel({node,button,field,translate},invalidateReplay);
+  form.append(reporting.sources);
   const audience=field(form,"Audience or assignment (optional)");
   const question=field(form,"What would you like a second opinion on? (optional)");
   const destination=config.mode==="private" ? "Your publisher’s service at "+config.destination : "Your site’s "+config.destination+" connection";
@@ -248,7 +239,14 @@ function mountEditor(host,postId,wp) {
     " Review notes stay in this tab. WordPress can autosave edits you choose.";
   const status=node("p",null,"status"); status.setAttribute("role","status");
   const result=node("div"), endpoint="/synthesis-story-review/v1/posts/"+postId+"/reviews";
-  let previous=null, busy=false, active=null;
+  let previous=null, busy=false, active=null, receipt=null;
+  function invalidateReplay() {
+    if (!previous || busy) return;
+    previous=null;
+    retry.hidden=true;
+    status.textContent="Your review details changed. Start a new review to use the current version.";
+  }
+  for (const control of [audience,question,scope,genre]) control.addEventListener("input",invalidateReplay);
   function display(current,prior=null,kept=[]) {
     // Older DOM nodes hold callbacks, including feedback fields. Drop the
     // detached host before storing a comparison so readings cannot chain.
@@ -275,9 +273,9 @@ function mountEditor(host,postId,wp) {
     });
   }
   const check=button("Check this attempt",async()=>{
-    if (!previous) return;
+    if (!receipt) return;
     try {
-      const data=await wp.apiFetch({path:endpoint+"/"+previous.operation});
+      const data=await wp.apiFetch({path:endpoint+"/"+receipt});
       status.textContent="Review status: "+data.state+". "+
         (data.state==="pending"?"The service is still working.":"A new review is a separate request against the site allowance.");
     } catch {status.textContent="The site could not find this receipt. A new review may use another allowance.";}
@@ -285,18 +283,34 @@ function mountEditor(host,postId,wp) {
   check.hidden=true;
   const retry=button("Retrieve this private review",()=>submit(true)); retry.hidden=true;
   async function submit(replay=false,revision=null) {
-    if (busy) return;
-    busy=true; run.disabled=true; retry.disabled=true;
+    if (busy || (replay && !previous)) return;
+    const selection=scope.value==="excerpt"?(chosen || "no-selection"):null;
+    let snapshot;
+    try {snapshot=blockSnapshot(wp,selection);}
+    catch (error) {
+      status.textContent=error.message || "Open the current post to check the selected text.";
+      return;
+    }
+    const records=reporting.collect(snapshot.draft);
+    if (!records) {
+      status.textContent="Check the highlighted reporting record before sending.";
+      return;
+    }
+    const controls=[run,check,retry,scope,genre,reporting.sources,audience,question];
+    busy=true;
+    for (const control of controls) control.disabled=true;
     try {
+      const current=reviewInput({draftId:"post-"+postId,draft:snapshot.draft,genre:genre.value,...(selection?{excerpt:true}:{}),
+        ...(records.length?{sources:records}:{}),...(audience.value.trim()?{assignment:audience.value.trim()}:{}),
+        ...(question.value.trim()?{question:question.value.trim()}:{}),...(snapshot.coverage?{coverage:snapshot.coverage}:{})});
+      // Compare the entire request again. A browser can fill a control without emitting an input event.
+      if (replay && (previous.selection!==selection || JSON.stringify(current)!==JSON.stringify(previous.input))) {
+        previous=null;
+        retry.hidden=true;
+        throw new Error("Your review details changed. Start a new review to use the current version.");
+      }
       if (!replay) {
-        const selection=scope.value==="excerpt"?(chosen || "no-selection"):null;
-        const snapshot=blockSnapshot(wp,selection);
-        const records=fields.map(({name,text,url})=>({
-          name:name.value.trim(),text:text.value,...(url.value.trim()?{url:url.value.trim()}:{})
-        })).filter(record=>record.name || record.text.trim() || record.url);
-        const input=reviewInput({draftId:"post-"+postId,draft:snapshot.draft,genre:genre.value,...(selection?{excerpt:true}:{}),
-          ...(records.length?{sources:records}:{}),...(audience.value.trim()?{assignment:audience.value.trim()}:{}),
-          ...(question.value.trim()?{question:question.value.trim()}:{}),...(snapshot.coverage?{coverage:snapshot.coverage}:{})});
+        const input=current;
         const same=active?.selection===selection && active.bridge.matches() && active.textarea.value===input.draft;
         const prior=same && active.decision?.revised===input.draft ? active : null;
         if (revision && revision!==prior) throw new Error("The post has changed. Choose Run review to read the current text.");
@@ -305,7 +319,9 @@ function mountEditor(host,postId,wp) {
       }
       if (!previous.bridge.matches()) throw new Error("The post changed after this request. Choose Run review for the current text.");
       status.textContent="Reading your story and the reporting you supplied…";
-      const {input,snapshot,selection,operation}=previous;
+      const {input,operation}=previous;
+      reporting.clearRemoval();
+      receipt=operation;
       const games=JSON.parse(articleRequest(input).userPrompt).gameListings;
       const data=await wp.apiFetch({path:endpoint,method:"POST",data:{operation,input,...(games?{games}:{})}});
       const reading=data.mode==="native" ? await readArticle(input,async()=>data.raw) : await serviceReading(input,data.review);
@@ -316,15 +332,19 @@ function mountEditor(host,postId,wp) {
       status.textContent=(reviewer?.model ? "Reviewed with "+reviewer.model+". " : "Review ready. ")+"Select a passage to try an edit in the open post.";
       run.textContent=translate("Run review");
       previous=null;
+      receipt=null;
       check.hidden=true; retry.hidden=true;
       result.scrollIntoView({block:"start"});
     } catch (error) {
       status.textContent=error.message || "The connection ended before the site returned a review. Your draft is still open.";
       if (previous) {check.hidden=false; retry.hidden=config.mode!=="private" || !previous.bridge.matches(); run.textContent=translate("Start a new review");}
-    } finally {busy=false;run.disabled=false;retry.disabled=false;}
+    } finally {
+      busy=false;
+      for (const control of controls) control.disabled=false;
+    }
   }
   const run=button("Run review",()=>submit(false),true);
-  form.append(node("p",notice+" Each revision you ask to review uses the same connection. Feedback stays in this tab until you copy it.","privacy"),run,check,retry,status);
+  form.append(reporting.summary,node("p",notice+" Each revision you ask to review uses the same connection. Feedback stays in this tab until you copy it.","privacy"),run,check,retry,status);
   main.append(form,result); about(main);
   scope.addEventListener("change",updateCount); updateCount();
   // Calculate the count when the blocks or selection change, while this panel is visible.

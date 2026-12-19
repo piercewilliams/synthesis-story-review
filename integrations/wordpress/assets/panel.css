@@ -17,8 +17,26 @@
 .workspace > details,.practice-inline > details {margin:.8rem 0;}
 .workspace summary {cursor:pointer;}
 .source-text {white-space:pre-line;}
-.story-form {margin-top:1rem;display:grid;gap:.8rem;}
-.story-form fieldset {border:1px solid var(--border); min-width:0;padding:.65rem;}
+.story-form {margin-top:1rem;display:grid;gap:.8rem;grid-template-columns:minmax(0,1fr);}
+.story-form fieldset {border:1px solid var(--border); min-width:0;padding:.65rem;margin:0;}
+.workspace .source-input :is(input,textarea) {font-weight:400;font-size:16px;}
+.workspace .source-input textarea {min-height:7rem;}
+.story-form label {min-width:0;grid-template-columns:minmax(0,1fr);}
+.reporting-fields > .subtle {margin:.2rem 0 .6rem;}
+.record-list,.source-input {display:grid;gap:.65rem;grid-template-columns:minmax(0,1fr);}
+.source-input {border-top:1px solid var(--border);padding-top:.6rem;}
+.record-heading,.record-removal {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.25rem;}
+.record-heading strong,.reporting-summary strong {color:#183b2c;font-size:.91rem;}
+.record-removal {margin-top:.65rem;background:#f1f5ef;padding:.4rem;font-size:.9rem;}
+.record-error {color:#912c17;}
+.workspace .source-input [aria-invalid=true] {border:2px solid #912c17;}
+.record-error {font-size:.9rem;margin:-.25rem 0 0;}
+.reporting-fields > button {margin:.8rem 0 .25rem;}
+.reporting-fields button {min-height:44px;}
+.reporting-summary {padding:.6rem .75rem;background:#edf4ed;border-radius:4px;}
+.reporting-summary ol {list-style:none;padding:0;margin:.25rem 0 0;}
+.reporting-summary button {padding:.3rem 0;border:0;background:transparent;text-decoration:underline;text-underline-offset:.2rem;text-align:start;overflow-wrap:anywhere;max-width:100%;min-height:44px;}
+.workspace .source-input :is(input,textarea):focus-visible {outline:3px solid #235d84;outline-offset:2px;}
 .story-form label,.workspace > div > details label {display:grid;gap:.2rem;}
 .story-form label > span,.story-form legend {font-size:.88rem;font-weight:600;}
 .workspace :is(input:not([type=checkbox]),textarea,select) {box-sizing:border-box;width:100%;max-width:100%;font:inherit;border:1px solid #858e87;border-radius:3px;padding:.4em;background:white;color:var(--text);}

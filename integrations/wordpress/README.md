@@ -26,6 +26,16 @@ The release builder copies the standalone review renderer and its dependencies a
 
 The block adapter maps story offsets to Gutenberg client IDs. Text changes use WordPress rich-text operations so links and inline emphasis stay attached. If the block is shared, locked or different from the reviewed copy, the reporter can copy the finding and edit manually. An accepted change participates in ordinary WordPress autosave. Story Review does not call Save, Update or Publish.
 
+## Check the reporting before sending
+
+A gate log can establish how many entries the gate counted. A board notice can explain which extra shifts the library funded. Give each record a distinct name and paste the relevant words under **Reporting to check**. An optional link identifies the source. WordPress sends the link to a configured private service. The native model receives the name and passage. The plugin never fetches that address.
+
+The list near **Run review** shows the records for the next reading. Select a name to return to its fields. **Remove** excludes that record. **Undo removal** restores the most recent nonempty record in its original position until you send the next review. A blank row adds nothing. An incomplete one needs a correction or removal. You can review the writing alone with no records.
+
+A reading can include up to 32 records. Each name can use up to 180 characters. The post or excerpt, passages, links, record names, assignment, question and page material share a 48,000-character limit measured in UTF-16 code units. Choose an excerpt or shorten a passage if the total is too large.
+
+If the connection fails, **Check this attempt** checks the receipt. An unchanged private request can use **Retrieve this private review**. When a writer changes the reporting or instructions, **Start a new review** sends the current version under a new request ID and can use another review from the site allowance. An earlier request may already have reached the service.
+
 ## Checking a revision
 
 On a phone, open **Options → Panels → Story Review**. Select a score to inspect the passage behind it. **Lowest** and **Tied lowest** identify where the reader may need help. **Feedback** opens a private note for a single finding. Its copy preview contains the writer's comments and a location label. The plugin leaves out the quoted passage and the reporting.

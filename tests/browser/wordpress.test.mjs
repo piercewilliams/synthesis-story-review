@@ -21,7 +21,7 @@ const shell='<!doctype html><meta name="viewport" content="width=device-width, i
   '<script>window.wp={i18n:{__:text=>text}};window.synthesisStoryReview={base:location.origin+"/",version:"test",practice:true};</script>'+
   '<script type="module" src="/assets/editor.mjs"></script>';
 
-test("the installed WordPress editor compares only the saved lead and keeps the writer’s other decision",async t=>{
+async function withInstalledEditor(t,exercise,{post=false}={}) {
   const dir=await mkdtemp(join(tmpdir(),"story-review-browser-"));
   t.after(()=>rm(dir,{recursive:true,force:true}));
   const builder=fileURLToPath(new URL("../../integrations/wordpress/build.mjs",import.meta.url));
@@ -33,10 +33,11 @@ test("the installed WordPress editor compares only the saved lead and keeps the 
     const unexpected=[];
     page.setDefaultTimeout(5000);
     page.on("pageerror",error=>unexpected.push(error.message));
+    if (post) await page.addInitScript(editorFixture,libraryTrial.input.draft);
     await page.route("**/*",async route=>{
       const url=new URL(route.request().url());
       if (url.origin===origin && route.request().method()==="GET") {
-        if (url.pathname==="/") return route.fulfill({contentType:"text/html",body:shell});
+        if (url.pathname==="/") return route.fulfill({contentType:"text/html",body:post ? postShell : shell});
         const match=url.pathname.match(/^\/(assets|engine)\/[\w.-]+\.(css|mjs|json)$/);
         if (match) return route.fulfill({body:await readFile(join(dir,url.pathname)),contentType:types[match[2]]});
       }
@@ -44,6 +45,14 @@ test("the installed WordPress editor compares only the saved lead and keeps the 
       return route.abort();
     });
     await page.goto(origin);
+    await exercise(page);
+    assert.deepEqual(unexpected,[]);
+    await page.close();
+  }
+}
+
+test("the installed WordPress editor compares only the saved lead and keeps the writer’s other decision",async t=>{
+  await withInstalledEditor(t,async page=>{
     const plan=page.getByRole("region",{name:"Your editing plan"});
     const publicEditor=page.getByRole("link",{name:"Try Story Review without WordPress",exact:true});
     await plan.waitFor();
@@ -96,7 +105,142 @@ test("the installed WordPress editor compares only the saved lead and keeps the 
     await button(panel,"Restore earlier wording").click();
     assert.equal(await draft.inputValue(),libraryTrial.input.draft);
     assert.equal(await keep.getAttribute("aria-pressed"),"true");
-    assert.deepEqual(unexpected,[]);
-    await page.close();
-  }
+  });
+});
+
+// Mount the plugin through its registered block-editor entry point. Record the
+// REST body before returning a connection error, including on a private retry.
+const postShell=shell.slice(0,shell.indexOf('<div class="story-review-panel"'))+
+  '<div id="post-panel"></div></div></div><script type="module" src="/assets/editor.mjs"></script>';
+function editorFixture(draft) {
+  const tree=draft.split("\n\n").map((content,i)=>({name:"core/paragraph",clientId:String(i),attributes:{content}}));
+  const editor={getCurrentPostId:()=>7,getEditedPostAttribute:()=>"Library"};
+  const blocks={getBlocks:()=>tree,getSelectedBlockClientId:()=>null};
+  const registry={select:name=>name==="core/editor"?editor:blocks,subscribe:()=>()=>{}};
+  window.requests=[];
+  window.synthesisStoryReview={base:location.origin+"/",version:"test",mode:"private",
+    destination:"https://newsroom.example.test",enabled:true,retention:"Local test."};
+  window.wp={
+    i18n:{__:text=>text},editor:{},richText:{create:({html})=>({text:html})},
+    element:{createElement:type=>typeof type==="function"?type():null,
+      useRef:()=>({current:document.getElementById("post-panel")}),useEffect:fn=>fn()},
+    plugins:{registerPlugin:(_,plugin)=>plugin.render()},data:{useRegistry:()=>registry},
+    apiFetch:async request=>{
+      window.requests.push(structuredClone(request));
+      throw new Error("The connection ended.");
+    }
+  };
+}
+
+test("WordPress submits only the named reporting the writer sees and never retries removed text",async t=>{
+  await withInstalledEditor(t,async page=>{
+    const rows=page.locator(".source-input"), summary=page.locator(".reporting-summary");
+    const requestLog=()=>page.evaluate(()=>window.requests);
+    const add=button(page,"Add another record");
+    const label=i=>rows.nth(i).getByLabel("Name of the record");
+    const text=i=>rows.nth(i).getByLabel("Passage from the record");
+    const link=i=>rows.nth(i).getByLabel("Link to this record");
+    const run=button(page,"Run review");
+    const [gate,board]=libraryTrial.input.source.text.split("\n\n");
+    await label(0).fill("Gate log");
+    await text(0).fill(gate);
+    await add.click();
+    await label(1).fill("Wrong notes");
+    await text(1).fill("Do not send this.");
+    await add.click();
+    await label(2).fill("Board notice");
+    await text(2).fill(board);
+    await button(page,"Remove record 2").click();
+    assert.equal(await label(1).inputValue(),"Board notice");
+    assert.match(await page.locator(".record-removal").innerText(),/Wrong notes/);
+    assert.doesNotMatch(await page.locator(".record-removal").innerText(),/Do not send this/);
+    assert.doesNotMatch(await summary.innerText(),/Wrong notes/);
+    assert.match(await summary.innerText(),/2 records[\s\S]*Gate log[\s\S]*Board notice/);
+    await text(0).fill(gate+" Corrected.");
+    await button(page,"Undo removal").click();
+    assert.equal(await text(1).inputValue(),"Do not send this.");
+    assert.equal(await text(0).inputValue(),gate+" Corrected.");
+    assert.equal(await text(2).inputValue(),board);
+    await button(page,"Remove record 2").click();
+    await link(1).fill("https://example.test/notice");
+    await run.click();
+    const retry=button(page,"Retrieve this private review");
+    await retry.waitFor();
+    const [first]=await requestLog();
+    assert.equal(first.data.input.draft,libraryTrial.input.draft);
+    assert.deepEqual(first.data.input.sources,[{name:"Gate log",text:gate+" Corrected."},
+      {name:"Board notice",text:board,url:"https://example.test/notice"}]);
+    assert.doesNotMatch(JSON.stringify(first),/Wrong notes|Do not send this/);
+    await retry.click();
+    assert.deepEqual((await requestLog())[1],first);
+    await button(page,"Remove record 1").click();
+    assert.ok(await retry.isHidden());
+    await button(page,"Start a new review").click();
+    const sends=await requestLog();
+    assert.equal(sends.length,3);
+    assert.notEqual(sends[2].data.operation,first.data.operation);
+    assert.deepEqual(sends[2].data.input.source,first.data.input.sources[1]);
+    assert.doesNotMatch(JSON.stringify(sends[2]),/Gate log|Corrected/);
+    // A browser or extension can fill a control without sending an input event.
+    await text(0).evaluate(field=>{field.value+=" A private correction.";});
+    await retry.click();
+    assert.equal((await requestLog()).length,3);
+    assert.ok(await retry.isHidden());
+    await button(page,"Start a new review").click();
+    assert.equal((await requestLog())[3].data.input.source.text,board+" A private correction.");
+    await link(0).fill("https://example.test/revised");
+    assert.ok(await retry.isHidden());
+    assert.equal(await page.locator(".workspace").evaluate(w=>w.scrollWidth<=w.clientWidth+1),true);
+  },{post:true});
+});
+
+test("WordPress helps fix incomplete records, makes the limit visible and can send a story alone",async t=>{
+  await withInstalledEditor(t,async page=>{
+    const row=page.locator(".source-input").first(), run=button(page,"Run review");
+    const link=row.getByLabel("Link to this record"),name=row.getByLabel("Name of the record");
+    const text=row.getByLabel("Passage from the record");
+    const blocked=async field=>{
+      await run.click();
+      assert.equal(await field.getAttribute("aria-invalid"),"true");
+      assert.ok(await field.evaluate(f=>f.closest("label").nextElementSibling?.id===f.getAttribute("aria-describedby")));
+      assert.ok(await field.evaluate(f=>f.matches(":focus")&&!!f.getRootNode().getElementById(f.getAttribute("aria-describedby"))?.innerText));
+      assert.equal(await page.evaluate(()=>window.requests.length),0);
+    };
+    await link.fill("https://example.test");
+    await blocked(name);
+    await name.fill("Notice");
+    await blocked(text);
+    await text.fill("https://example.test/notice");
+    await blocked(text);
+    await text.fill(libraryTrial.input.draft);
+    assert.match(await page.locator(".reporting-summary").innerText(),/Check record/);
+    await blocked(text);
+    await text.fill("The board will consider the trial.");
+    assert.doesNotMatch(await page.locator(".reporting-summary").innerText(),/Check record/);
+    await link.fill("ftp://example.test");
+    await blocked(link);
+    await link.fill("");
+    await name.fill("A".repeat(181));
+    await blocked(name);
+    await name.fill("Board notice");
+    const add=button(page,"Add another record");
+    await add.click();
+    const second=page.locator(".source-input").nth(1);
+    await second.getByLabel("Name of the record").fill(" board   NOTICE ");
+    await second.getByLabel("Passage from the record").fill("A second source.");
+    await blocked(second.getByLabel("Name of the record"));
+    await button(page,"Remove record 2").click();
+    await button(page,"Remove record 1").click();
+    await button(page,"Add a record").click();
+    for(let i=1;i<32;i++) await add.click();
+    assert.ok(await add.isDisabled());
+    assert.match(await page.locator(".reporting-limit").innerText(),/32/);
+    await button(page,"Remove record 1").click();
+    assert.ok(await add.isEnabled());
+    await run.click();
+    const [only]=await page.evaluate(()=>window.requests);
+    assert.equal(only.data.input.draft,libraryTrial.input.draft);
+    assert.equal(only.data.input.source,null);
+    assert.ok(!only.data.input.sources);
+  },{post:true});
 });
