@@ -40,7 +40,9 @@ The list near **Run review** shows the records for the next reading. Select a na
 
 A reading can include up to 32 records. Each name can use up to 180 characters. The post or excerpt, passages, links, record names, assignment, question and page material share a 48,000-character limit measured in UTF-16 code units. Choose an excerpt or shorten a passage if the total is too large.
 
-If the connection fails, **Check this attempt** checks the receipt. An unchanged private request can use **Retrieve this private review**. When a writer changes the reporting or instructions, **Start a new review** sends the current version under a new request ID and can use another review from the site allowance. An earlier request may already have reached the service.
+If the connection fails, choose **Check this attempt** first. The plugin asks WordPress for the status of this request. It sends no story or reporting and uses no additional review. If the site is still working, check again. If the review never started, it did not count against the site allowance. WordPress counts an uncertain result against the allowance, even if the answer never arrived.
+
+On a private service, **Retry this request** sends the same story and reporting with the same request ID. The service can return a saved result. If it has no record, the retry may use a review. When the writer changes the story, reporting or instructions, **Start a new review** sends the current version with a new ID. An earlier request may already have reached the service.
 
 ## Checking a revision
 

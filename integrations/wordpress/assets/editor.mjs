@@ -307,6 +307,7 @@ function mountEditor(host,postId,wp) {
     preview=snapshot;
     updateSize(snapshot);
     updateReading(snapshot);
+    if (previous && !busy && (!inScope(previous) || !previous.bridge.matches())) invalidateReplay();
   };
   const genre=field(form,"Article type","select");
   for (const g of genres) {const o=node("option",g==="Auto"?"Identify from my story":g);o.value=g;genre.append(o);}
@@ -361,7 +362,7 @@ function mountEditor(host,postId,wp) {
     }
     if (!previous || busy) return;
     previous=null;
-    retry.hidden=true;
+    showRetry(false);
     status.textContent="Your review details changed. Start a new review to use the current version.";
   }
   for (const control of [audience,question,scope,genre]) control.addEventListener("input",invalidateReplay);
@@ -401,18 +402,51 @@ function mountEditor(host,postId,wp) {
     result.prepend(changed);
     updateCount();
   }
+  const retryHelp=node("p","Retry sends the same story and reporting again under the same request ID. Your publisher’s service can return a saved review. If it has no record, the retry may use a review.","subtle");
+  retryHelp.id="review-retry-help";
+  const retry=button("Retry this request",()=>submit(true));
+  retry.setAttribute("aria-describedby",retryHelp.id);
+  function showRetry(available) {
+    const offer=available && config.mode==="private" && previous && inScope(previous) && previous.bridge.matches();
+    retry.hidden=retryHelp.hidden=!offer;
+  }
+  showRetry(false);
+  const receiptGuidance=new Map([
+    ["not-started","This review did not start. The site did not count it. Start a new review when you’re ready."],
+    ["pending","The site is still working on this review. Check again before starting another."],
+    ["used","The site counted this review. Starting a new one may use another review from the site’s allowance."],
+    ["unknown","The site could not confirm the result. It counts this attempt toward its allowance. Check with your site administrator before starting another."],
+    ["missing","There is no current receipt. The site can’t tell whether this review ran. Starting another review may use the site’s allowance."]
+  ]);
+  let lookup=null;
   const check=button("Check this attempt",async()=>{
-    if (!receipt) return;
+    if (busy || !receipt || lookup) return;
+    // A retry can reuse a receipt. Compare this specific lookup, not just its URL.
+    const request={path:endpoint+"/"+receipt,method:"GET"};
+    lookup=request;
+    status.textContent=translate("Checking the receipt without sending the story…");
+    showRetry(false);
+    if (check.matches(":focus")) status.focus({preventScroll:true});
+    check.disabled=true;
+    let state;
     try {
-      const data=await wp.apiFetch({path:endpoint+"/"+receipt});
-      status.textContent="Review status: "+data.state+". "+
-        (data.state==="pending"?"The service is still working.":"A new review is a separate request against the site allowance.");
-    } catch {status.textContent="The site could not find this receipt. A new review may use another allowance.";}
+      state=(await wp.apiFetch(request)).state;
+    } catch (error) {
+      if (error?.code==="story_review_missing") state="missing";
+    }
+    if (lookup!==request) return;
+    lookup=null;
+    check.disabled=false;
+    const guidance=receiptGuidance.get(state) ?? "The site could not check this attempt. Try checking again before you start a new review.";
+    status.textContent=translate(guidance);
+    showRetry(state==="used" || state==="unknown");
   });
   check.hidden=true;
-  const retry=button("Retrieve this private review",()=>submit(true)); retry.hidden=true;
   async function submit(replay=false,revision=null) {
-    if (busy || (replay && !previous)) return;
+    if (busy || (replay && (!previous || retry.hidden))) return;
+    lookup=null;
+    check.disabled=false;
+    if (!replay) showRetry(false);
     const selection=selectionNow();
     let snapshot;
     try {snapshot=blockSnapshot(wp,selection);}
@@ -423,7 +457,7 @@ function mountEditor(host,postId,wp) {
     const records=reporting.collect(snapshot.draft);
     if (!updateSize(snapshot)) {
       previous=null;
-      retry.hidden=true;
+      showRetry(false);
       size.focus();
       return;
     }
@@ -445,7 +479,7 @@ function mountEditor(host,postId,wp) {
       // Compare the entire request again. A browser can fill a control without emitting an input event.
       if (replay && (previous.selection!==selection || JSON.stringify(current)!==JSON.stringify(previous.input))) {
         previous=null;
-        retry.hidden=true;
+        showRetry(false);
         throw new Error("Your review details changed. Start a new review to use the current version.");
       }
       if (!replay) {
@@ -471,11 +505,15 @@ function mountEditor(host,postId,wp) {
       run.textContent=translate("Run review");
       previous=null;
       receipt=null;
-      check.hidden=true; retry.hidden=true;
+      check.hidden=true; showRetry(false);
       if (status.matches(":focus")) focusReading(result);
     } catch (error) {
       status.textContent=error.message || "The connection ended before the site returned a review. Your draft is still open.";
-      if (previous) {check.hidden=false; retry.hidden=config.mode!=="private" || !previous.bridge.matches(); run.textContent=translate("Start a new review");}
+      if (previous) {
+        check.hidden=!receipt;
+        showRetry(!["pending","not-started"].includes(error?.data?.attempt));
+        run.textContent=translate("Start a new review");
+      }
     } finally {
       busy=false;
       for (const control of controls) control.disabled=false;
@@ -484,7 +522,7 @@ function mountEditor(host,postId,wp) {
   }
   const run=button("Run review",()=>submit(false),true);
   run.setAttribute("aria-describedby","review-size-count review-size-advice");
-  form.append(reporting.summary,node("p",notice+" Each revision you ask to review uses the same connection. Feedback stays in this tab until you copy it.","privacy"),size.panel,status,run,check,retry);
+  form.append(reporting.summary,node("p",notice+" Each revision you ask to review uses the same connection. Feedback stays in this tab until you copy it.","privacy"),size.panel,status,run,check,retryHelp,retry);
   main.append(form,result); about(main);
   scope.addEventListener("change",updateCount); updateCount();
   // Calculate the count when the blocks or selection change, while this panel is visible.

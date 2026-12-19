@@ -148,6 +148,11 @@ function editorFixture(draft) {
     plugins:{registerPlugin:(_,plugin)=>plugin.render()},data:{useRegistry:()=>registry},
     apiFetch:async request=>{
       window.requests.push(structuredClone(request));
+      if (request.method!=="POST") {
+        if (window.receiptState==="delay") return new Promise(resolve=>{window.finishStatus=resolve;});
+        if (window.receiptState==="missing") throw {code:"story_review_missing",data:{status:404}};
+        return {state:window.receiptState};
+      }
       if (window.delayReply) await new Promise(resolve=>{window.finish=resolve;});
       if (window.savedReply) return {mode:"native",provider:"example",model:"Saved reading",raw:window.savedReply};
       throw new Error("The connection ended.");
@@ -283,7 +288,7 @@ test("WordPress previews the words and coverage gaps for the current post or exc
     assert.equal(posted.split("\n\n").at(-1),"Additional caption 27");
     assert.ok(await gaps.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
     await button(page,"Run review").click();
-    await button(page,"Retrieve this private review").waitFor();
+    await button(page,"Retry this request").waitFor();
     const [request]=await page.evaluate(()=>window.requests);
     assert.equal(request.data.input.draft,posted);
     assert.equal(request.data.input.coverage.components.length,32);
@@ -342,6 +347,104 @@ test("WordPress never widens the copy from a reviewed excerpt to other blocks",a
   },{post:true});
 });
 
+test("WordPress checks a receipt without resending a draft or offering a retry for an unstarted review",async t=>{
+  await withInstalledEditor(t,async page=>{
+    const {source}=libraryTrial.input;
+    await page.getByLabel("Name of the record").fill(source.name);
+    await page.getByLabel("Passage from the record").fill(source.text);
+    const status=page.locator(".story-form .status");
+    const check=button(page,"Check this attempt");
+    await button(page,"Run review").click();
+    await check.waitFor();
+    const first=await page.evaluate(()=>window.requests[0]);
+    await page.evaluate(()=>{window.receiptState="pending";});
+    await check.click();
+    assert.match(await status.innerText(),/still working/i);
+    const retry=button(page,"Retry this request");
+    assert.ok(await retry.isHidden());
+    await page.evaluate(()=>{window.receiptState="not-started";});
+    await check.click();
+    assert.match(await status.innerText(),/did not start/);
+    assert.doesNotMatch(await status.innerText(),/not-started/);
+    assert.ok(await retry.isHidden());
+    assert.ok(await button(page,"Retrieve this private review").isHidden());
+    const requests=await page.evaluate(()=>window.requests);
+    assert.equal(requests.length,3);
+    for (const request of requests.slice(1)) {
+      assert.equal(request.path,first.path+"/"+first.data.operation);
+      assert.equal(request.method??"GET","GET");
+      assert.equal(request.data,undefined);
+    }
+    assert.equal(await page.getByLabel("Passage from the record").inputValue(),source.text);
+    await button(page,"Start a new review").click();
+    const latest=await page.evaluate(()=>window.requests.at(-1));
+    assert.notEqual(latest.data.operation,first.data.operation);
+    assert.deepEqual(latest.data.input,first.data.input);
+  },{post:true});
+});
+
+test("WordPress explains uncertain attempts and never lets a late receipt replace a new result",async t=>{
+  await withInstalledEditor(t,async page=>{
+    const {source}=libraryTrial.input;
+    await page.getByLabel("Name of the record").fill(source.name);
+    await page.getByLabel("Passage from the record").fill(source.text);
+    const status=page.locator(".story-form .status");
+    const check=button(page,"Check this attempt");
+    await button(page,"Run review").click();
+    await check.waitFor();
+    await page.evaluate(()=>{window.receiptState="unknown";});
+    await check.click();
+    assert.match(await status.innerText(),/could not confirm/i);
+    assert.match(await status.innerText(),/allowance/i);
+    const retry=button(page,"Retry this request");
+    assert.match(await retry.evaluate(el=>el.getRootNode().getElementById(el.getAttribute("aria-describedby")).textContent),/send.*again/i);
+    await page.evaluate(()=>{window.receiptState="used";});
+    await check.click();
+    assert.match(await status.innerText(),/counted/i);
+    await page.evaluate(()=>{window.receiptState="missing";});
+    await check.click();
+    assert.match(await status.innerText(),/no current receipt/i);
+    assert.ok(await retry.isHidden());
+    await page.evaluate(()=>{window.receiptState="delay";});
+    await check.click();
+    await page.waitForFunction(()=>!!window.finishStatus);
+    assert.ok(await check.isDisabled());
+    await page.evaluate(reply=>{window.savedReply=JSON.stringify(reply);},libraryTrial.reply);
+    await button(page,"Start a new review").click();
+    await page.locator(".component-scores button").first().waitFor();
+    const completed=await status.textContent();
+    await page.evaluate(()=>window.finishStatus({state:"pending"}));
+    assert.equal(await status.textContent(),completed);
+    assert.ok(await check.isHidden());
+    assert.equal(await page.evaluate(()=>window.requests.filter(r=>r.method==="POST").length),2);
+  },{post:true});
+});
+
+test("WordPress keeps an interrupted attempt separate from later edits and site AI requests",async t=>{
+  await withInstalledEditor(t,async page=>{
+    const retry=button(page,"Retry this request");
+    const check=button(page,"Check this attempt");
+    const status=page.locator(".story-form .status");
+    await button(page,"Run review").click();
+    await retry.waitFor();
+    await page.evaluate(()=>window.postChanges.append(" The branch opens on Saturday."));
+    assert.ok(await retry.isHidden());
+    assert.ok(await check.isVisible());
+    await page.evaluate(()=>{window.receiptState="used";});
+    await check.click();
+    assert.ok(await retry.isHidden());
+    assert.match(await status.innerText(),/counted/);
+    assert.equal(await page.evaluate(()=>window.requests.filter(r=>r.method==="POST").length),1);
+    await page.evaluate(()=>{window.synthesisStoryReview.mode="native";});
+    await button(page,"Start a new review").click();
+    await check.click();
+    assert.match(await status.innerText(),/counted/);
+    assert.ok(await retry.isHidden());
+    assert.ok(await page.locator("#review-retry-help").isHidden());
+    assert.equal(await page.evaluate(()=>window.requests.filter(r=>r.method==="POST").length),2);
+  },{post:true});
+});
+
 test("WordPress submits only the named reporting the writer sees and never retries removed text",async t=>{
   await withInstalledEditor(t,async page=>{
     const rows=page.locator(".source-input"), summary=page.locator(".reporting-summary");
@@ -374,7 +477,7 @@ test("WordPress submits only the named reporting the writer sees and never retri
     await button(page,"Remove record 2").click();
     await link(1).fill("https://example.test/notice");
     await run.click();
-    const retry=button(page,"Retrieve this private review");
+    const retry=button(page,"Retry this request");
     await retry.waitFor();
     const [first]=await requestLog();
     assert.equal(first.data.input.draft,libraryTrial.input.draft);
@@ -446,7 +549,7 @@ test("WordPress shows the combined review limit and takes the writer to the righ
     assert.ok(await size.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
     await record(1).fill(exact);
     await run.click();
-    await button(page,"Retrieve this private review").waitFor();
+    await button(page,"Retry this request").waitFor();
     const sent=await page.evaluate(()=>window.requests.map(r=>r.data.input));
     assert.equal(sent.length,1);
     assert.equal(sent[0].draft,draft);
@@ -485,7 +588,7 @@ test("WordPress previews question, assignment and block limits without cutting t
     assert.ok(await run.isEnabled());
     assert.equal(await page.evaluate(()=>window.requests.length),0);
     await run.click();
-    await button(page,"Retrieve this private review").waitFor();
+    await button(page,"Retry this request").waitFor();
     const input=await page.evaluate(()=>window.requests[0].data.input);
     assert.equal(input.excerpt,true);
     assert.equal(input.draft,libraryTrial.input.draft.split("\n\n")[0]);
