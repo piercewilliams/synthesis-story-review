@@ -39,6 +39,10 @@ function details(title) {
 function link(text,path) {
   const a=node("a",text);
   a.href=path;
+  if (a.origin!==location.origin) {
+    a.target="_blank";
+    a.rel="noopener noreferrer";
+  }
   return a;
 }
 function frame(host) {
@@ -61,6 +65,12 @@ function frame(host) {
   root.append(main);
   return main;
 }
+function standaloneEditor() {
+  const note=node("p",null,"standalone-editor");
+  note.append(link("Try Story Review without WordPress","https://storyreview.synthesiswork.org/"),
+    " ",node("span","Opens the public editor in a new tab. Your work stays here."));
+  return note;
+}
 function about(parent) {
   const box=details("About the review");
   const note=node("p");
@@ -68,6 +78,7 @@ function about(parent) {
     ", part of the ",link("Synthesis Work System","https://synthesiswork.org/"),". ",
     link("Synthesis Engineering","https://synthesiswork.org/engineering/")," maintains the ",
     link("open-source reviewer","https://github.com/synthesisengineering/synthesis-story-review"),".");
+  if (!config.practice) box.append(standaloneEditor());
   box.append(note); parent.append(box);
 }
 // Retain only the reading being compared and its exact WordPress snapshot in this tab.
@@ -138,7 +149,9 @@ async function practice(host) {
     message.setAttribute("role","alert");host.append(message);return;
   }
   const heading=node("h1","Thursday after six");
-  host.append(node("p","Practice review","eyebrow"),heading,node("p","A library tried staying open late. Does its gate count support the lead? Try an edit or keep a passage here. Only this practice copy changes.","intro"));
+  host.append(node("p","Synthesis Story Review · Practice","eyebrow"),heading,
+    node("p","Story Review uses AI to suggest edits and check claims against your reporting. You choose what to change. In this saved example, does the gate log prove twice as many people came?","intro"));
+  if (config.practice) host.append(standaloneEditor());
   const records=details("Read the gate log and board notice");
   records.append(node("p",original.input.source.text,"source-text"));
   host.append(records);
@@ -184,7 +197,7 @@ function mountEditor(host,postId,wp) {
   const main=frame(host);
   const post=()=>wp.data.select("core/editor"), blocks=()=>wp.data.select("core/block-editor");
   const title=node("h2","A second read");
-  const intro=node("p","Check your story against your reporting. You choose the wording that reaches readers.","intro");
+  const intro=node("p","Get AI feedback on this post or one passage. Check claims against your reporting, try an edit or keep your wording. You decide what gets published.","intro");
   const tryIt=button("Try the library example",async()=>{
     if (!sample.hidden) {sample.hidden=true; tryIt.setAttribute("aria-expanded","false"); return;}
     sample.hidden=false; tryIt.setAttribute("aria-expanded","true");

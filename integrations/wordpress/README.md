@@ -1,10 +1,18 @@
-# Story Review in the WordPress block editor
+# Synthesis Story Review in the WordPress block editor
 
-Open **Story Review** from the post toolbar or the editor’s Options menu. A reporter can read the current unsaved story, add named reporting excerpts and an editorial question, and apply or adapt individual suggestions in the open post. **Tools → Story Review** opens a fictional feature and its saved reading. Anyone with access to that example can try the editing decisions without a provider key.
+Synthesis Story Review gives you an AI-assisted second read of a draft or published post. Open the panel beside your writing to find a sentence that needs work, a detail worth keeping or a claim to check against your reporting. You can use a suggestion, adapt it, keep your wording or undo a single edit. You decide when to publish.
+
+## Try a story before you install
+
+- **Without WordPress** — [Open the public editor](https://storyreview.synthesiswork.org/). Try a public article or paste text you have permission to share. The site offers sponsored reviews while its daily allowance lasts. Check the notice beside **Review my draft** before sending any material.
+- **In WordPress** — [Try the library story in Live Preview](https://wordpress.org/plugins/synthesis-story-review/?preview=1). The gate recorded 12 entries in one hour and 24 in three hours. Does that mean twice as many people came? Compare the claim with the log and try a revision. Both readings are saved examples. You need no AI account.
+- **Already installed?** Open **Tools → Story Review** for the same practice story. For your own writing, open a post, select **Story Review** from the toolbar, choose the whole story or a block, and add any reporting. **Run review** sends the material to the connection named in the panel.
 
 ## Installing the plugin
 
-Build the ZIP from a repository checkout with Python 3 and Bun or Node 22.13+. The WordPress host needs the resulting ZIP and WordPress 7.0 or later. Upload the ZIP under **Plugins → Add Plugin**. Activation starts in practice mode.
+On WordPress 7.0 or later, choose **Plugins → Add Plugin**, search for [Synthesis Story Review](https://wordpress.org/plugins/synthesis-story-review/), then choose **Install Now** and **Activate**. The plugin starts in practice mode.
+
+To build from source, use Python 3 and Bun or Node 22.13+ from the repository root. Upload the resulting ZIP under **Plugins → Add Plugin**.
 
 ~~~sh
 python3 integrations/wordpress/package.py /tmp/synthesis-story-review.zip
@@ -49,4 +57,4 @@ Use a clean test site with debugging enabled. The second check creates a tempora
 
 Each site keeps its own random receipt key in a plugin option. Uninstallation removes that key. If upgrading from the 0.1.0 pilot, finish any pending reviews first. The new key cannot reproduce IDs from the pilot. Previously counted requests still count toward the daily limit.
 
-The [directory preview](directory-assets/blueprints/blueprint.json) opens the saved story. It expects an accepted directory slug. The directory assets are maintained outside the install ZIP.
+The [WordPress.org Live Preview](https://wordpress.org/plugins/synthesis-story-review/?preview=1) opens the saved story. Its [setup file](directory-assets/blueprints/blueprint.json) and directory screenshots live outside the install ZIP.

@@ -101,6 +101,29 @@ test("the packaged practice reading opens through the private-service result con
   assert.ok(original.facts.some(note=>note.quote.includes("decide") && note.evidence.quote.includes("consider")));
   assert.match(original.recordText,/second staff member/);
 });
+test("a new reader can try the public editor before installing and see who receives each review",async()=>{
+  const site="https://storyreview.synthesiswork.org/";
+  const directory=await readFile(join(target,"readme.txt"),"utf8");
+  const manual=await readFile(new URL("../README.md",import.meta.url),"utf8");
+  for(const [document,heading] of [[directory,"== Installation =="],[manual,"## Installing the plugin"]]){
+    const start=document.indexOf(heading);
+    assert.ok(start>0);
+    const first=document.slice(0,start);
+    assert.ok(first.includes("]("+site+")"));
+    assert.match(first,/without WordPress/i);
+    assert.match(first,/block editor/i);
+    assert.match(first,/reporting/);
+    assert.match(first,/public (article|story)/i);
+    assert.match(first,/Tools → Story Review/);
+    assert.match(first,/saved/i);
+    assert.match(document,/Settings → Story Review/);
+  }
+  const summary=directory.split("\n\n")[1];
+  assert.ok(summary.length<=150 && summary.includes("AI") && summary.includes("WordPress"));
+  const captions=directory.split("== Screenshots ==")[1].split("==")[0];
+  assert.deepEqual(captions.match(/^\d+\./gm),["1.","2."]);
+});
+
 test("the practice comparison covers exactly the suggested lead and keeps the board question open",async()=>{
   const edit=saved.review.editing.suggestions[0];
   const {input,review}=saved.revision;
