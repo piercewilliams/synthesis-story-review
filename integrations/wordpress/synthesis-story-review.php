@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Synthesis Story Review
  * Description: Get AI feedback in the WordPress block editor. Check a claim against your reporting and choose which edits to make, adapt or undo.
- * Version: 0.3.3
+ * Version: 0.3.4
  * Requires at least: 7.0
  * Requires PHP: 7.4
  * Author: Synthesis Engineering
@@ -12,7 +12,7 @@
 namespace Synthesis\StoryReview;
 defined( 'ABSPATH' ) || exit;
 
-const VERSION = '0.3.3';
+const VERSION = '0.3.4';
 const SETTINGS = 'synthesis_story_review_settings';
 const API = 'synthesis-story-review/v1';
 require_once __DIR__ . '/includes/settings.php';
@@ -85,13 +85,14 @@ add_action( 'admin_init', function () {
 function load_editor( $practice = false ) {
     if ( ! current_user_can( 'edit_posts' ) && ! current_user_can( 'edit_pages' ) ) { return; }
     $config = settings();
+    $availability = $practice ? '' : writer_availability( $config );
+    $enabled = ! $practice && $availability === '';
     $boot = array(
         'base' => plugins_url( '/', __FILE__ ), 'version' => VERSION, 'mode' => $config['mode'],
-        'enabled' => wp_supports_ai() && may_review(), 'practice' => $practice,
-        'destination' => $config['mode'] === 'private' ? wp_parse_url( $config['service'], PHP_URL_HOST ) : trim( $config['provider'] . ' ' . $config['model'] ),
+        'enabled' => $enabled, 'practice' => $practice, 'availability' => $availability,
         'adminUrl' => current_user_can( 'manage_options' ) ? admin_url( 'options-general.php?page=synthesis-story-review-settings' ) : '',
-        'retention' => $config['retention'],
     );
+    $boot += $enabled ? review_connection( $config ) : array( 'destination'=>'', 'retention'=>'', 'connection'=>'' );
     $handles = $practice ? array( 'wp-i18n' ) : array( 'wp-api-fetch', 'wp-data', 'wp-element', 'wp-i18n', 'wp-rich-text', 'wp-plugins', 'wp-editor' );
     foreach ( $handles as $handle ) { wp_enqueue_script( $handle ); }
     wp_add_inline_script( 'wp-i18n', 'window.synthesisStoryReview = ' . wp_json_encode( $boot, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT ) . ';', 'after' );

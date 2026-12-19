@@ -3,7 +3,7 @@ Tags: block editor, editing, journalism, fact checking
 Requires at least: 7.0
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 0.3.3
+Stable tag: 0.3.4
 License: MIT
 License URI: https://opensource.org/license/mit
 
@@ -25,7 +25,7 @@ Synthesis Story Review gives you a second read while you write in the WordPress 
 
 1. Under Plugins → Add Plugin, search for Synthesis Story Review. Choose Install Now, then Activate. You can also upload the plugin ZIP.
 2. Try the included library feature under Tools → Story Review.
-3. For live reviews, an administrator opens Settings → Story Review and selects a registered WordPress AI connector and model, or the publisher’s private Story Review service. Choose the eligible roles and site allowance.
+3. For live reviews, an administrator opens Settings → Story Review and selects a registered WordPress AI connector and model, or the publisher’s private Story Review service. Choose the eligible roles and site allowance. After saving, check the message above the form. It checks the settings without contacting the reviewer. A live test with a fictional post can use a review.
 4. Edit a post in the block editor. Open Story Review from the toolbar. On a phone, open Options → Panels → Story Review. Add any reporting excerpts and choose Run review. The panel names the destination before you send the post.
 
 WordPress core supplies the AI Client. A compatible provider connector and its credentials or local model must already be available to the site. A personal chat subscription or another plugin’s allowance does not supply credits to this plugin. For a private installation, set SYNTHESIS_STORY_REVIEW_SERVICE_TOKEN in the host environment or configuration. Use a private HTTPS service that retains idempotency receipts for at least 24 hours. The service's operator manages provider billing and retention.
@@ -52,6 +52,9 @@ Give each record a name and paste the passage you want checked. For example, use
 Remove takes a record off the list. Undo removal brings back the last record you removed, in its original place, before you send the review. The plugin skips blank records. If a record is incomplete, the panel shows you what to fix before anything goes out.
 
 A link is optional. Your WordPress site receives it with the passage and forwards it if you use a private Story Review service. The plugin does not open the link. Share only material you have permission to send. Changing your reporting after an interrupted request requires a new review. It may count against the site allowance.
+
+= What if my site changes the reviewer while I’m writing? =
+WordPress checks the connection before it forwards your story. If the site has changed the provider, model, private service address or retention notice, the request stops. Your draft and reporting stay in the editor. Read the new details. Choose Use this connection to accept them, then Run review to send the current text. If you were retrying a request, Check this attempt can still tell you what happened to the earlier one.
 
 = What if the connection drops during a review? =
 Choose Check this attempt. WordPress checks the receipt without sending your story again or using another review. If your site is still working, check again. A review that never started does not count against the site allowance. If WordPress cannot confirm the outcome, check with your site administrator before starting another.
@@ -84,6 +87,11 @@ You can read the finding and copy it. Automatic editing requires a current, edit
 The plugin shares its editorial rubric, source checks and review interface with the [open-source project](https://github.com/synthesisengineering/synthesis-story-review). The source and reproducible build are under integrations/wordpress.
 
 == Changelog ==
+
+= 0.3.4 =
+* Check a changed reviewer or retention notice before deciding whether to send the story.
+* Find out why live reviews are off before sending a post. Writers can still try the library example.
+* Check the saved connection and eligible roles in Settings → Story Review without using a review.
 
 = 0.3.3 =
 * See your plugin version and connection in the panel. Check which model and review engine produced the scores, or see when you’re reading a saved example.

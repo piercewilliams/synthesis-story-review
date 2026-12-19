@@ -104,6 +104,10 @@ test("network activation and deactivation manage cleanup across sites without ch
   await run(process.env.PHP_BINARY || "php",[fileURLToPath(new URL("network-lifecycle.php",import.meta.url)),target]);
 });
 
+test("a saved review connection that disappeared offers practice before a writer sends a post",async()=>{
+  await run(process.env.PHP_BINARY || "php",[fileURLToPath(new URL("connection.php",import.meta.url)),target]);
+});
+
 test("the packaged PHP request matches the standalone reading order and reporting records",async()=>{
   const fixtures=join(folder,"requests.json");
   await run(process.execPath,[fileURLToPath(new URL("request-cases.mjs",import.meta.url)),fixtures]);

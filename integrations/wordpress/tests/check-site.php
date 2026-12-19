@@ -13,12 +13,13 @@ $post_id = wp_insert_post( array( 'post_title'=>'Fictional review workflow test'
 if ( is_wp_error( $post_id ) ) { \WP_CLI::error( 'Test draft could not be created.' ); }
 $op = wp_generate_uuid4();
 $input = $saved['input'];
-$settings = array_merge( \Synthesis\StoryReview\settings(), array( 'mode'=>'private', 'service'=>'https://publisher.example.test', 'daily'=>10000, 'concurrent'=>50 ) );
+$settings = array_merge( \Synthesis\StoryReview\settings(), array( 'mode'=>'private', 'service'=>'https://publisher.example.test', 'retention'=>'Fictional service for a local test.', 'daily'=>10000, 'concurrent'=>50 ) );
 add_filter( 'pre_option_' . \Synthesis\StoryReview\SETTINGS, function() use( $settings ) { return $settings; } );
 if ( ! defined( 'SYNTHESIS_STORY_REVIEW_SERVICE_TOKEN' ) ) { define( 'SYNTHESIS_STORY_REVIEW_SERVICE_TOKEN', wp_generate_password( 40, false ) ); }
-$posts = array(); $ids = array();
-add_filter( 'pre_http_request', function( $pre, $options, $url ) use( $saved, &$posts ) {
+$posts = array(); $ids = array(); $contacts = 0;
+add_filter( 'pre_http_request', function( $pre, $options, $url ) use( $saved, &$posts, &$contacts ) {
     if ( strpos( $url, 'https://publisher.example.test/' ) !== 0 ) { return $pre; }
+    ++$contacts;
     $key = get_option( \Synthesis\StoryReview\RECEIPT_KEY_OPTION );
     story_review_expect( is_string( $key ) && strlen( $key ) === 64 && strpos( serialize( $options ), $key ) === false, 'The site key must stay local.' );
     story_review_expect( $options['redirection'] === 0, 'The private credential must stay on the configured service.' );
@@ -31,21 +32,51 @@ add_filter( 'pre_http_request', function( $pre, $options, $url ) use( $saved, &$
     } else { $document = array( 'fingerprint'=>$document['fingerprint'] ); }
     return array( 'headers'=>array(), 'body'=>wp_json_encode($document), 'response'=>array( 'code'=>200,'message'=>'OK' ) );
 }, 10, 3 );
-$submit = function ( $nonce, $changes = array() ) use( $post_id, $input, $op ) {
+$submit = function ( $nonce, $changes = array(), $connection = null ) use( $post_id, $input, $op, $settings ) {
     $request = new \WP_REST_Request( 'POST', '/synthesis-story-review/v1/posts/' . $post_id . '/reviews' );
     if ( $nonce ) { $request->set_header( 'X-WP-Nonce', $nonce ); }
     $request->set_header( 'Content-Type', 'application/json' );
-    $request->set_body( wp_json_encode( array( 'operation'=>$op, 'input'=>array_merge( $input, $changes ) ) ) );
+    $body = array( 'operation'=>$op, 'input'=>array_merge( $input, $changes ) );
+    if ( $connection !== false ) {
+        $body['connection'] = $connection ?? \Synthesis\StoryReview\review_connection( $settings )['connection'];
+    }
+    $request->set_body( wp_json_encode( $body ) );
     return rest_do_request( $request );
 };
 try {
     $nonce=wp_create_nonce( 'wp_rest' );
+    $receipt=\Synthesis\StoryReview\receipt_id( $post_id, $op );
+    $ids[]=$receipt;
+    $unconfirmed=$submit( $nonce, array(), false );
+    story_review_expect( $unconfirmed->get_status() === 409 && $contacts === 0 && ! \Synthesis\StoryReview\receipt_status( $receipt ), 'An editor without a confirmed reviewer must stop before contacting a service or spending an allowance.' );
+    foreach ( array( array( 'service'=>$settings['service'].'/edition' ), array( 'retention'=>'A different policy.' ) ) as $delta ) {
+        $switch = static function ( $current ) use ( $delta ) { return array_merge( $current, $delta ); };
+        add_filter( 'pre_option_' . \Synthesis\StoryReview\SETTINGS, $switch, 20 );
+        try {
+            $blocked = $submit( $nonce );
+            $error = $blocked->get_data();
+            story_review_expect( $blocked->get_status() === 409 && $error['code'] === 'story_review_connection_changed' && $error['data']['attempt'] === 'not-started', 'A changed route must wait for the writer.' );
+            story_review_expect( $error['data']['connection'] === \Synthesis\StoryReview\review_connection( $switch( $settings ) ), 'Show the writer the current disclosure.' );
+            story_review_expect( $contacts === 0 && ! \Synthesis\StoryReview\receipt_status( $receipt ), 'A new route cannot receive the old request.' );
+        } finally {
+            remove_filter( 'pre_option_' . \Synthesis\StoryReview\SETTINGS, $switch, 20 );
+        }
+    }
     story_review_expect( $submit( '' )->get_status() === 403, 'A fresh editor nonce is required.' );
     $off = function () { return false; };
     add_filter( 'wp_supports_ai',$off );
     story_review_expect( $submit( $nonce )->get_status() === 403, 'The private route must respect the site AI setting.' );
     remove_filter( 'wp_supports_ai',$off );
-    $receipt=\Synthesis\StoryReview\receipt_id( $post_id, $op );
+    $disconnected = static function ( $current ) {
+        return array_merge( $current, array( 'mode'=>'native', 'provider'=>'fixture-removed', 'model'=>'fixture' ) );
+    };
+    add_filter( 'pre_option_' . \Synthesis\StoryReview\SETTINGS, $disconnected, 20 );
+    try {
+        story_review_expect( $submit( $nonce )->get_status() === 503 && empty( $posts ), 'A removed connector must stop a previously opened editor.' );
+        story_review_expect( ! \Synthesis\StoryReview\receipt_status( $receipt ), 'A missing connector must not spend an allowance.' );
+    } finally {
+        remove_filter( 'pre_option_' . \Synthesis\StoryReview\SETTINGS, $disconnected, 20 );
+    }
     story_review_expect( $receipt !== \Synthesis\StoryReview\receipt_id( $post_id + 1, $op ), 'Receipts must be scoped to the post.' );
     story_review_expect( $receipt !== \Synthesis\StoryReview\operation_digest( 'snapshot', get_current_blog_id() . '|' . get_current_user_id() . '|' . $post_id . '|' . $op ), 'A local snapshot must have a separate purpose from the service key.' );
     $broken_key = static function () { return 'malformed'; };
@@ -55,7 +86,6 @@ try {
     } finally {
         remove_filter( 'pre_option_' . \Synthesis\StoryReview\RECEIPT_KEY_OPTION, $broken_key );
     }
-    $ids[]=$receipt;
     $first=$submit( $nonce );
     story_review_expect( $first->get_status() === 200 && $first->get_data()['review']['fingerprint'] === $saved['review']['fingerprint'], 'A private result did not return.' );
     story_review_expect( $posts === array( $receipt ), 'The private service must receive this attempt’s receipt ID.' );

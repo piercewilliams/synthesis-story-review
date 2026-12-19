@@ -77,13 +77,24 @@ function service_request( $settings, $method, $path, $body = null, $headers = ar
 
 function run_review( $request ) {
     $settings = settings();
-    if ( ! wp_supports_ai() || ! in_array( $settings['mode'], array( 'native','private' ), true ) ) {
+    $issue = connection_issue( $settings );
+    if ( $issue === 'policy' || $issue === 'practice' ) {
         return problem( 'disabled', 'Live reviews are off on this site. You can still use the library example.', 403 );
+    }
+    if ( $issue ) {
+        return problem( 'unavailable', 'The site’s review connection needs attention. Your post is still open. Ask a site administrator to check the connection.', 503 );
     }
     $body = $request->get_json_params();
     try {
-        if ( ! is_array( $body ) || array_diff( array_keys( $body ), array( 'operation','input','games' ) ) ) {
+        if ( ! is_array( $body ) || array_diff( array_keys( $body ), array( 'operation','input','games','connection' ) ) ) {
             throw new \InvalidArgumentException( 'Send the story and its review operation.' );
+        }
+        $route = review_connection( $settings );
+        if ( ( $body['connection'] ?? null ) !== $route['connection'] ) {
+            return new \WP_Error( 'story_review_connection_changed',
+                __( 'Check the updated review connection before sending. WordPress stopped this request before contacting a reviewer. If you cannot see the new connection, save your work and reopen the editor.', 'synthesis-story-review' ),
+                array( 'status'=>409, 'attempt'=>'not-started', 'connection'=>$route )
+            );
         }
         $receipt = receipt_id( $request['id'], $body['operation'] ?? '' );
         $input = validate_input( $body['input'] ?? null );

@@ -15,6 +15,10 @@
 .standalone-editor span {display:block;}
 .subtle,.privacy {color:var(--text-muted);font-size:.87rem;}
 .privacy {border-inline-start:3px solid #8da995; padding-inline-start:.7rem;}
+.connection-change {border:1px solid var(--border);border-inline-start:4px solid #8b581d;padding:.85rem;overflow-wrap:anywhere;}
+.connection-change h3 {margin:0;font-size:1.06rem;line-height:1.35;}
+.connection-change p {margin:.6rem 0;}
+.workspace .connection-change button {min-height:44px;white-space:normal;}
 .workspace > details,.practice-inline > details {margin:.8rem 0;}
 .workspace summary {cursor:pointer;}
 .source-text {white-space:pre-line;}
