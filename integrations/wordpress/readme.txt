@@ -74,6 +74,7 @@ The plugin shares its editorial rubric, source checks and review interface with 
 = 0.3.0 =
 * Check the list of records before sending a post. Correct a passage, remove a record or undo a removal.
 * If a review was interrupted, the panel protects edits to your reporting before you try again.
+* On WordPress Multisite, switching the plugin off across the network also stops receipt cleanup on each site where it is no longer active.
 
 = 0.2.1 =
 * Try a public article in the standalone editor or practice on the library story before using your own site's connection.

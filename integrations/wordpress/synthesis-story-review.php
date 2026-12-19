@@ -20,14 +20,58 @@ require_once __DIR__ . '/includes/input.php';
 require_once __DIR__ . '/includes/operations.php';
 require_once __DIR__ . '/includes/reviews.php';
 
-function enable() {
-    install_ledger();
+function schedule_expiry() {
     if ( ! wp_next_scheduled( 'synthesis_story_review_expire' ) ) {
         wp_schedule_event( time() + HOUR_IN_SECONDS, 'hourly', 'synthesis_story_review_expire' );
     }
 }
-register_activation_hook( __FILE__, __NAMESPACE__ . '\\enable' );
-register_deactivation_hook( __FILE__, function () { wp_clear_scheduled_hook( 'synthesis_story_review_expire' ); } );
+function enable() {
+    install_ledger();
+    schedule_expiry();
+}
+
+// WordPress fires a network activation or deactivation once. Cron belongs to each site.
+function sync_network_expiry( $active ) {
+    $plugin = plugin_basename( __FILE__ );
+    $offset = 0;
+    do {
+        $ids = get_sites( array(
+            'network_id' => get_current_network_id(), 'fields' => 'ids',
+            'orderby' => 'id', 'order' => 'ASC', 'number' => 100, 'offset' => $offset,
+        ) );
+        foreach ( $ids as $id ) {
+            if ( ! wp_is_site_initialized( $id ) ) { continue; }
+            switch_to_blog( $id );
+            try {
+                // A site with its own activation remains active without network activation.
+                if ( in_array( $plugin, (array) get_option( 'active_plugins', array() ), true ) ) { continue; }
+                if ( ! $active ) {
+                    wp_clear_scheduled_hook( 'synthesis_story_review_expire' );
+                } elseif ( '2' === get_option( 'synthesis_story_review_ledger_version' ) ) {
+                    // New sites initialize their ledger and timer together on the first review.
+                    schedule_expiry();
+                }
+            } finally {
+                restore_current_blog();
+            }
+        }
+        $offset += count( $ids );
+    } while ( count( $ids ) === 100 );
+}
+register_activation_hook( __FILE__, function ( $network_wide = false ) {
+    if ( $network_wide && is_multisite() ) {
+        sync_network_expiry( true );
+    } else {
+        enable();
+    }
+} );
+register_deactivation_hook( __FILE__, function ( $network_wide = false ) {
+    if ( $network_wide && is_multisite() ) {
+        sync_network_expiry( false );
+    } else {
+        wp_clear_scheduled_hook( 'synthesis_story_review_expire' );
+    }
+} );
 add_action( 'synthesis_story_review_expire', __NAMESPACE__ . '\\expire_receipts' );
 add_action( 'admin_menu', function () {
     add_management_page( __( 'Story Review', 'synthesis-story-review' ), __( 'Story Review', 'synthesis-story-review' ), 'edit_posts', 'synthesis-story-review', function () {
