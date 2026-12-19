@@ -1,6 +1,6 @@
 import {articleRequest,genres,readArticle} from "../engine/article-review.mjs";
 import {reviewInput,rubricVersion} from "../engine/review-contract.mjs";
-import {showArticle} from "../engine/article-view.mjs";
+import {copyControl,showArticle} from "../engine/article-view.mjs";
 import {reporterFeedback} from "../engine/writer-view.mjs";
 import {changedReviewConditions} from "../engine/article-edits.mjs";
 import {blockSnapshot,editorBridge} from "./blocks.mjs";
@@ -84,7 +84,7 @@ function about(parent) {
 }
 // Retain only the reading being compared and its exact WordPress snapshot in this tab.
 // A changed request can still show the wording pair, but cannot attribute a score change to it.
-function showReading(host,current,{prior,restore,reread,onEdit,kept=[]}={}) {
+function showReading(host,current,{prior,restore,reread,onEdit,kept=[],storyCopy}={}) {
   const {input,reading,bridge}=current;
   host.replaceChildren();
   const copy=details(bridge?"Reviewed text":"Read and edit the practice copy");
@@ -113,7 +113,7 @@ function showReading(host,current,{prior,restore,reread,onEdit,kept=[]}={}) {
     notice.textContent="";
     onEdit?.(current);
   },{
-    editorBridge:draftBridge, giveFeedback:feedback.open, keptPassages:kept,
+    editorBridge:draftBridge, giveFeedback:feedback.open, keptPassages:kept, storyCopy,
     previous:conditions?.length===0 ? prior.reading : null,
     revision:change ? {changes:change.changes,conditions,restore:()=>{
       if (textarea.value!==input.draft) return false;
@@ -217,6 +217,7 @@ function mountEditor(host,postId,wp) {
   for (const [name,value] of [["Whole story","whole"],["Selected block and its contents","excerpt"]]) { const o=node("option",name);o.value=value;scope.append(o); }
   const count=node("p",null,"subtle"); form.append(count);
   let chosen=null;
+  const selectionNow=()=>scope.value==="excerpt" ? (blocks().getSelectedBlockClientId() || chosen || "no-selection") : null;
   const updateCount=()=>{
     const selected=blocks().getSelectedBlockClientId();
     if (selected) chosen=selected;
@@ -226,6 +227,7 @@ function mountEditor(host,postId,wp) {
     const name=post().getEditedPostAttribute("title") || "Untitled post";
     count.textContent=name+" · "+words+" words"+(scope.value==="excerpt"?" in the selected excerpt":" in the current post")+
       (snapshot.coverage ? " · "+(snapshot.coverage.components.length+snapshot.coverage.additional)+" non-text components identified" : "");
+    updateReading(snapshot);
   };
   const genre=field(form,"Article type","select");
   for (const g of genres) {const o=node("option",g==="Auto"?"Identify from my story":g);o.value=g;genre.append(o);}
@@ -239,8 +241,32 @@ function mountEditor(host,postId,wp) {
     " Review notes stay in this tab. WordPress can autosave edits you choose.";
   const status=node("p",null,"status"); status.setAttribute("role","status");
   const result=node("div"), endpoint="/synthesis-story-review/v1/posts/"+postId+"/reviews";
+  const changed=node("p",null,"review-changed");
+  changed.setAttribute("role","status");
+  changed.hidden=true;
   let previous=null, busy=false, active=null, receipt=null;
+  let storyCopy=null, lastText=null;
+  function inScope(current) {
+    return post().getCurrentPostId()===postId && current.selection===selectionNow();
+  }
+  function updateReading(snapshot) {
+    if (!active) return;
+    const messages=[];
+    const same=inScope(active);
+    if (!same) messages.push(translate("The reading scope changed. Return to the reviewed post or block to copy its text."));
+    else if (!snapshot.draft) messages.push(translate("The reviewed text is no longer in the post."));
+    else if (!active.bridge.matches()) messages.push(translate("Your post changed. These scores and notes refer to an earlier version."));
+    if (!reporting.matches(active.input)) messages.push(translate("Your reporting changed. The fact check uses the earlier records."));
+    const text=messages.length ? messages.join(" ")+" "+translate("Run a new review when you want to check the changes.") : "";
+    if (changed.textContent!==text) changed.textContent=text;
+    changed.hidden=!text;
+    const next=same ? snapshot.draft : "";
+    if (lastText!==next) storyCopy.clear();
+    storyCopy.copy.disabled=!next;
+    lastText=next;
+  }
   function invalidateReplay() {
+    if (active) updateCount();
     if (!previous || busy) return;
     previous=null;
     retry.hidden=true;
@@ -251,9 +277,18 @@ function mountEditor(host,postId,wp) {
     // Older DOM nodes hold callbacks, including feedback fields. Drop the
     // detached host before storing a comparison so readings cannot chain.
     if (prior) delete prior.textarea;
-    active=showReading(result,current,{prior,kept,onEdit:updateCount,
+    // The review textarea holds the earlier reading. Read the live block store at
+    // the click, even if no subscription callback has arrived since the last edit.
+    storyCopy=copyControl(translate(current.selection ? "Copy current excerpt text" : "Copy current post text"),()=>{
+      if (!inScope(current)) return "";
+      return blockSnapshot(wp,current.selection).draft;
+    },translate("Check the current post and reading scope before copying."));
+    storyCopy.group.prepend(node("p",current.selection ?
+      "Plain text from the reviewed block and its contents. Other blocks and reporting stay out." :
+      "Plain text from the post, including your latest edits. Reporting and review notes stay out.","subtle"));
+    active=showReading(result,current,{prior,kept,storyCopy,onEdit:updateCount,
       reread:(draft,message)=>{
-        const selection=scope.value==="excerpt" ? (chosen || "no-selection") : null;
+        const selection=selectionNow();
         if (draft!==active || !draft.bridge.matches() || !draft.decision || selection!==draft.selection) {
           message.textContent="Your post or reading scope changed. Choose Run review to read the current text.";
           message.scrollIntoView({block:"center"});
@@ -271,6 +306,8 @@ function mountEditor(host,postId,wp) {
         return true;
       }
     });
+    result.prepend(changed);
+    updateCount();
   }
   const check=button("Check this attempt",async()=>{
     if (!receipt) return;
@@ -284,7 +321,7 @@ function mountEditor(host,postId,wp) {
   const retry=button("Retrieve this private review",()=>submit(true)); retry.hidden=true;
   async function submit(replay=false,revision=null) {
     if (busy || (replay && !previous)) return;
-    const selection=scope.value==="excerpt"?(chosen || "no-selection"):null;
+    const selection=selectionNow();
     let snapshot;
     try {snapshot=blockSnapshot(wp,selection);}
     catch (error) {
@@ -349,13 +386,14 @@ function mountEditor(host,postId,wp) {
   scope.addEventListener("change",updateCount); updateCount();
   // Calculate the count when the blocks or selection change, while this panel is visible.
   let lastBlocks, lastSelection,lastTitle;
-  return wp.data.subscribe(()=>{
+  const unsubscribe=wp.data.subscribe(()=>{
     if (!host.isConnected) return;
     const tree=blocks().getBlocks(), selected=blocks().getSelectedBlockClientId(), headline=post().getEditedPostAttribute("title");
     if(tree!==lastBlocks || selected!==lastSelection || headline!==lastTitle) {
       lastBlocks=tree;lastSelection=selected;lastTitle=headline;updateCount();
     }
   });
+  return {unsubscribe,refresh:updateCount};
 }
 
 async function initialize() {
@@ -375,9 +413,10 @@ async function initialize() {
         for (const old of sessions.values()) old.unsubscribe?.();
         sessions.clear();
         const host=document.createElement("div"); host.className="story-review-panel";
-        session={host,unsubscribe:mountEditor(host,postId,{data:registry,richText:wp.richText,apiFetch:wp.apiFetch})}; sessions.set(postId,session);
+        session={host,...mountEditor(host,postId,{data:registry,richText:wp.richText,apiFetch:wp.apiFetch})}; sessions.set(postId,session);
       }
       mount.current.append(session.host);
+      session.refresh?.();
       return ()=>session.host.remove();
     },[registry]);
     return h("div",{ref:mount});

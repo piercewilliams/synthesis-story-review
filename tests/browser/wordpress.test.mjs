@@ -113,10 +113,30 @@ test("the installed WordPress editor compares only the saved lead and keeps the 
 const postShell=shell.slice(0,shell.indexOf('<div class="story-review-panel"'))+
   '<div id="post-panel"></div></div></div><script type="module" src="/assets/editor.mjs"></script>';
 function editorFixture(draft) {
-  const tree=draft.split("\n\n").map((content,i)=>({name:"core/paragraph",clientId:String(i),attributes:{content}}));
+  let tree=draft.split("\n\n").map((content,i)=>({name:"core/paragraph",clientId:String(i),attributes:{content}}));
+  let selected=null, changed=()=>{};
   const editor={getCurrentPostId:()=>7,getEditedPostAttribute:()=>"Library"};
-  const blocks={getBlocks:()=>tree,getSelectedBlockClientId:()=>null};
-  const registry={select:name=>name==="core/editor"?editor:blocks,subscribe:()=>()=>{}};
+  const blocks={getBlocks:()=>tree,getSelectedBlockClientId:()=>selected,getBlock:id=>tree.find(b=>b.clientId===id)};
+  const registry={select:name=>name==="core/editor"?editor:blocks,subscribe:fn=>{changed=fn;return ()=>{};}};
+  window.postChanges={
+    append(text,notify=true) {
+      const row=tree.at(-1);
+      tree=[...tree.slice(0,-1),{...row,attributes:{content:row.attributes.content+text}}];
+      if (notify) changed();
+    },
+    group() {
+      tree=[{name:"core/group",clientId:"story",attributes:{},innerBlocks:tree},
+        {name:"core/paragraph",clientId:"other",attributes:{content:"Outside the requested excerpt."}}];
+      selected="story";changed();
+    },
+    select(id) { selected=id;changed(); },
+    remove() { tree=tree.filter(b=>b.clientId!==selected);changed(); }
+  };
+  window.copied=[];
+  Object.defineProperty(navigator,"clipboard",{configurable:true,value:{async writeText(text){
+    if (window.refuseCopy) throw new Error("Clipboard unavailable");
+    window.copied.push(text);
+  }}});
   window.requests=[];
   window.synthesisStoryReview={base:location.origin+"/",version:"test",mode:"private",
     destination:"https://newsroom.example.test",enabled:true,retention:"Local test."};
@@ -127,10 +147,71 @@ function editorFixture(draft) {
     plugins:{registerPlugin:(_,plugin)=>plugin.render()},data:{useRegistry:()=>registry},
     apiFetch:async request=>{
       window.requests.push(structuredClone(request));
+      if (window.savedReply) return {mode:"native",provider:"example",model:"Saved reading",raw:window.savedReply};
       throw new Error("The connection ended.");
     }
   };
 }
+
+async function openLibraryReading(page) {
+  const {source}=libraryTrial.input;
+  await page.evaluate(reply=>{window.savedReply=JSON.stringify(reply);},libraryTrial.reply);
+  await page.getByLabel("Name of the record").fill(source.name);
+  await page.getByLabel("Passage from the record").fill(source.text);
+  await button(page,"Run review").click();
+  await page.locator(".component-scores button").first().waitFor();
+  assert.equal(await page.locator(".component-scores button").count(),5);
+}
+
+test("WordPress copies the current post after manual edits and labels earlier evidence",async t=>{
+  await withInstalledEditor(t,async page=>{
+    await openLibraryReading(page);
+    const writer=" A reporter added this sentence after the review.";
+    const copy=page.getByRole("button",{name:/^Copy (revised story|current post text)$/});
+    await page.evaluate(text=>window.postChanges.append(text),writer);
+    await copy.click();
+    const current=libraryTrial.input.draft+writer;
+    assert.deepEqual(await page.evaluate(()=>window.copied),[current]);
+    const change=page.locator(".review-changed");
+    assert.match(await change.innerText(),/post changed/i);
+    const source=page.getByLabel("Passage from the record");
+    await source.fill("A different notice.");
+    assert.match(await change.innerText(),/reporting changed/i);
+    await source.fill(libraryTrial.input.source.text);
+    assert.doesNotMatch(await change.innerText(),/reporting changed/i);
+    await page.evaluate(()=>{window.refuseCopy=true; window.postChanges.append(" Late change.",false);});
+    await copy.click();
+    const manual=page.getByLabel("Copy current post text manually");
+    assert.equal(await manual.inputValue(),current+" Late change.");
+    await page.evaluate(()=>window.postChanges.append(" Updated again."));
+    assert.ok(await manual.isHidden());
+    assert.equal(await manual.inputValue(),"");
+    assert.equal(await page.evaluate(()=>window.requests.length),1);
+  },{post:true});
+});
+
+test("WordPress never widens the copy from a reviewed excerpt to other blocks",async t=>{
+  await withInstalledEditor(t,async page=>{
+    await page.evaluate(()=>window.postChanges.group());
+    const scope=page.getByLabel("Reading scope");
+    await scope.selectOption("excerpt");
+    await openLibraryReading(page);
+    const copy=button(page,"Copy current excerpt text");
+    await copy.click();
+    assert.deepEqual(await page.evaluate(()=>window.copied),[libraryTrial.input.draft]);
+    await page.evaluate(()=>window.postChanges.select("other"));
+    assert.ok(await copy.isDisabled());
+    await page.evaluate(()=>window.postChanges.select("story"));
+    assert.ok(await copy.isEnabled());
+    await scope.selectOption("whole");
+    assert.ok(await copy.isDisabled());
+    await scope.selectOption("excerpt");
+    await page.evaluate(()=>window.postChanges.remove());
+    assert.ok(await copy.isDisabled());
+    assert.deepEqual(await page.evaluate(()=>window.copied),[libraryTrial.input.draft]);
+    assert.equal(await page.evaluate(()=>window.requests.length),1);
+  },{post:true});
+});
 
 test("WordPress submits only the named reporting the writer sees and never retries removed text",async t=>{
   await withInstalledEditor(t,async page=>{

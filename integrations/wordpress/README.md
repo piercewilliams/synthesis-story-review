@@ -38,6 +38,10 @@ If the connection fails, **Check this attempt** checks the receipt. An unchanged
 
 ## Checking a revision
 
+If you edit a paragraph in WordPress after a review, **Copy current post text** includes the new words. It copies plain text from the post body. Reporting records and review notes stay in the panel. If you reviewed one block, **Copy current excerpt text** covers that block and its contents. Return to the same block to copy it after selecting a different one.
+
+The panel tells you when a change to the post or reporting leaves you looking at an earlier review. You can copy your latest wording without asking for another review.
+
 On a phone, open **Options → Panels → Story Review**. Select a score to inspect the passage behind it. **Lowest** and **Tied lowest** identify where the reader may need help. **Feedback** opens a private note for a single finding. Its copy preview contains the writer's comments and a location label. The plugin leaves out the quoted passage and the reporting.
 
 After choosing **Use** or **Adapt**, select **Review this revision** in **Your editing decisions**. Each reread uses the site's connection. The comparison shows changed words and any newly checked evidence. When the reviewer, configuration, assignment, scope or reporting differs, the panel withholds score changes. A matching pair lets you select a rating to compare both explanations. Restore checks the current block tree and permissions before reversing the panel's edits. Editing the post independently protects those newer changes.

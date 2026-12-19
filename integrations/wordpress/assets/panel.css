@@ -46,6 +46,9 @@
 .primary {color:#fff;background:var(--accent);border:1px solid var(--accent);}
 .secondary {background:#fff;color:var(--accent);border:1px solid var(--border);}
 .status {margin:.2rem 0;}
+.review-changed {padding:.7rem .85rem;margin:.8rem 0;background:var(--warning-bg);border-inline-start:3px solid var(--warning-border);font-size:.95rem;}
+.decision-ledger .copy-control .subtle {flex-basis:100%;margin:.25rem 0;}
+.decision-ledger .copy-control button:disabled {opacity:.65;cursor:default;}
 .practice-hint {margin:.6rem 0;max-width:64ch;}
 .practice-hint:focus {outline:2px solid var(--accent);outline-offset:3px;}
 .workspace .review-options {margin:1rem 0;}

@@ -3,7 +3,7 @@ Tags: block editor, editing, journalism, fact checking
 Requires at least: 7.0
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 0.3.0
+Stable tag: 0.3.1
 License: MIT
 License URI: https://opensource.org/license/mit
 
@@ -70,6 +70,10 @@ You can read the finding and copy it. Automatic editing requires a current, edit
 The plugin shares its editorial rubric, source checks and review interface with the [open-source project](https://github.com/synthesisengineering/synthesis-story-review). The source and reproducible build are under integrations/wordpress.
 
 == Changelog ==
+
+= 0.3.1 =
+* Copy the latest post text, including edits you made directly in WordPress. A review of one block copies only that block and its contents.
+* See when the scores or fact check refer to an earlier version of your post or reporting.
 
 = 0.3.0 =
 * Check the list of records before sending a post. Correct a passage, remove a record or undo a removal.

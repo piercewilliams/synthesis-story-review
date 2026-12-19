@@ -1,4 +1,4 @@
-import {checkedReporting,maxReportingRecords,reportingUrl} from "../engine/reporting-sources.mjs";
+import {checkedReporting,maxReportingRecords,reportingUrl,reportingRecords} from "../engine/reporting-sources.mjs";
 
 // Keep the controls in the editor tab. The only way reporting leaves this
 // component is a fresh read of the visible rows when the writer asks to send.
@@ -156,7 +156,16 @@ export function reportingPanel({node,button,field,translate},onChange) {
   }
   sources.addEventListener("input",change);
   addRow(false);
-  return {sources,summary,collect:draft=>update(draft,true),clearRemoval,
+  function matches(input) {
+    const previous=reportingRecords(input);
+    const current=fields.map(recordFor).filter(Boolean);
+    return current.length===previous.length && current.every((row,index)=>{
+      const record=previous[index];
+      return row.name===record.name && row.text===record.text &&
+        (row.url ? reportingUrl(row.url)===record.url : !record.url);
+    });
+  }
+  return {sources,summary,collect:draft=>update(draft,true),clearRemoval,matches,
     setDraft(draft) {if (draft!==currentDraft) update(draft);}
   };
 }

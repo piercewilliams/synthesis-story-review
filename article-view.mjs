@@ -553,7 +553,7 @@ export function revisionComparison(changedPassages,conditions,earlier,reading,re
   return box;
 }
 
-function copyControl(label, getText) {
+export function copyControl(label, getText, emptyMessage = "Select a note to copy first.") {
   const group = el("div", null, "copy-control");
   const copy = button(label, "note-button");
   const notice = el("span", null, "decision-status");
@@ -562,14 +562,21 @@ function copyControl(label, getText) {
   fallback.setAttribute("aria-label", label + " manually");
   fallback.readOnly = true;
   fallback.hidden = true;
+  let generation = 0;
   copy.addEventListener("click", async () => {
+    const request = ++generation;
+    fallback.value = "";
+    fallback.hidden = true;
     const text = getText();
-    if (!text) { notice.textContent = "Select a note to copy first."; return; }
+    if (!text) { notice.textContent = emptyMessage; return; }
     try {
       await navigator.clipboard.writeText(text);
+      if (request !== generation) return;
       notice.textContent = "Copied.";
       fallback.hidden = true;
     } catch {
+      if (request !== generation) return;
+      if (getText() !== text) { notice.textContent = "The text changed. Choose Copy again."; return; }
       fallback.value = text;
       fallback.hidden = false;
       fallback.focus();
@@ -578,7 +585,8 @@ function copyControl(label, getText) {
     }
   });
   group.append(copy, notice, fallback);
-  return {group, clear() {
+  return {group, copy, clear() {
+    generation++;
     fallback.value = "";
     fallback.hidden = true;
     notice.textContent = "";
@@ -602,7 +610,7 @@ function editingWorkflow(reading, textarea, onEdit, options, onUpdate) {
   preview.readOnly = true;
   preview.setAttribute("aria-label", "Selected notes to copy");
   const copyNotes = copyControl("Copy selected notes", () => preview.value);
-  const copyStory = copyControl("Copy revised story", () => textarea.value);
+  const copyStory = options.storyCopy ?? copyControl("Copy revised story", () => textarea.value);
   function updatePreview() {
     preview.value = Array.from(choices.querySelectorAll("input:checked"), check => check.value).join("\n\n");
     preview.hidden = !preview.value;
