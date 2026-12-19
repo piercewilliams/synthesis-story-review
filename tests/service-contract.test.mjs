@@ -79,6 +79,40 @@ test("authorization, method, request bounds and quotas stop work before a model 
   assert.equal(calls(), 0);
 });
 
+test("a new source can settle an open reporting decision without another interview",async t=>{
+  const claim="Every stall will accept the new tokens.";
+  const first="The market will issue tokens on Friday.";
+  const second="Only the produce stalls will take tokens.";
+  const followUp={who:"Market manager",question:"Which stalls accept tokens?",impact:"Name the stalls so shoppers know where to pay."};
+  const post={draftId:"market",genre:"Service notice",draft:claim+" Ask for tokens at the desk."};
+  const citations={paragraph:1,quote:claim};
+  const generated=[];
+  const {service,token}=await localService(t,{generate:async job=>{
+    generated.push(job);
+    const settled=job.userPrompt.includes(second);
+    const reportingDecision={passage:citations,action:settled?"Limit the claim to produce stalls.":"Check which stalls accept tokens.",
+      why:"A shopper could reach the till without a way to pay.",
+      ...settled?{evidence:{name:"Terms",paragraph:2,quote:second}}:{followUp}};
+    const profile=libraryStory.reply.profile.map(row=>({...row,...citations,reason:"This claim affects how shoppers prepare.",nextStep:"Check the terms."}));
+    return JSON.stringify({genre:post.genre,profile,reportingDecision,facts:[],findings:[]});
+  }});
+  const schema=JSON.parse(await readFile(new URL("../hosting/schema/review-result.json",import.meta.url)));
+  const Ajv=ownRequire("ajv/dist/2020").default;
+  const check=new Ajv().compile(schema);
+  for (const [index,text] of [first,first+"\n\n"+second].entries()) {
+    const response=await service(request("/v1/reviews",{...post,source:{name:"Terms",text}},token,"terms-test-"+index));
+    assert.equal(response.status,200);
+    const review=await response.json();
+    assert.ok(check(review),JSON.stringify(check.errors));
+    const decision=review.reportingDecision;
+    assert.equal(decision.passage.quote,claim);
+    assert.deepEqual(decision.followUp,index?undefined:followUp);
+    assert.equal(decision.evidence?.quote,index?second:undefined);
+    assert.ok(!generated[index].userPrompt.includes(followUp.impact));
+    assert.equal(check({...review,reportingDecision:{...decision,followUp:{who:"Nobody"}}}),false);
+  }
+});
+
 test("idempotent replay survives reopening storage and rejects a different revision", async t => {
   const { service, token, calls, dir, settings } = await localService(t);
   const first = await service(request("/v1/reviews", input, token, "repeat"));

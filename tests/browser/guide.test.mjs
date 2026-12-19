@@ -4,6 +4,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createInterface } from "node:readline";
+import { createServer } from "node:http";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { chromium, devices, webkit } from "playwright-core";
@@ -795,6 +796,60 @@ test("a reporter can see the real submit and worked example on the first editor 
   const assignment = page.getByLabel("Audience and publication (optional)");
   assert.ok(await assignment.isVisible());
   assert.equal(await assignment.evaluate(field=>field.closest("details")),null);
+});
+
+test("the first editor screen separates a reporting decision from a possible follow-up", async t => {
+  const {draft,source}=libraryTrial.input;
+  const quote=libraryTrial.reply.plan[0].quote;
+  const record="The gate counts each inward crossing, including a return by the same visitor.";
+  const reportingDecision={
+    passage:{paragraph:2,quote},action:"Report entries over each time window.",
+    why:"The later count covers three hours. One reader could enter twice.",
+    evidence:{name:source.name,paragraph:1,quote:record},
+    followUp:{who:"the man at the scanner",question:"What could you do that evening because the branch stayed open?",
+      impact:"A specific example could open the story instead of the comparison."}
+  };
+  const requests=[];
+  let decision=reportingDecision;
+  const model=createServer(async (req,res)=>{
+    const data=[];
+    for await (const chunk of req) data.push(chunk);
+    requests.push(JSON.parse(Buffer.concat(data)).messages);
+    res.setHeader("Content-Type","application/json");
+    res.end(JSON.stringify({message:{content:JSON.stringify({...libraryTrial.reply,reportingDecision:decision})}}));
+  });
+  await new Promise((resolve,reject)=>model.once("error",reject).listen(0,"127.0.0.1",resolve));
+  t.after(()=>model.close());
+  const phone=process.env.STORY_REVIEW_TEST_BROWSER==="webkit";
+  const {browser,url}=await openSite(t,{STORY_REVIEW_OLLAMA_URL:"http://127.0.0.1:"+model.address().port},phone?webkit:chromium);
+  const page=await browser.newPage(phone?devices["iPhone 13"]:{viewport:{width:1440,height:900}});
+  await page.goto(url);
+  const field=page.locator("#content");
+  await field.fill(draft);
+  await page.locator("#source-name").fill(source.name);
+  await page.locator("#source-text").fill(source.text);
+  const run=page.getByRole("button",{name:"Review my draft",exact:true});
+  await run.click();
+  const panel=page.getByRole("region",{name:"Start with the reporting"});
+  await panel.getByRole("heading",{name:decision.action}).waitFor();
+  assert.equal(requests.length,1);
+  assert.match(requests[0][0].content,/reportingDecision/);
+  assert.ok(!JSON.stringify(requests[0]).includes(decision.followUp.question));
+  assert.deepEqual(await panel.locator("blockquote").allTextContents(),[quote,record]);
+  assert.ok(await panel.locator("h3").evaluate(el=>el.matches(":focus") && el.getBoundingClientRect().top>=0));
+  assert.ok(await panel.locator(".reporting-question").evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight));
+  assert.ok(await panel.evaluate(el=>el.nextElementSibling.matches(".draft-score-summary") && document.documentElement.scrollWidth<=innerWidth));
+  assert.equal(await page.locator(".component-scores button").count(),5);
+  assert.match(await page.locator(".review-keep").innerText(),/brass key/);
+  await panel.getByRole("button",{name:"Show this passage"}).click();
+  assert.equal(await field.evaluate(el=>el.value.slice(el.selectionStart,el.selectionEnd)),quote);
+  decision=null;
+  await page.locator("#source-text").fill(source.text+"\n\nAdditional record.");
+  await run.click();
+  await page.waitForFunction(()=>document.activeElement?.matches(".draft-score-summary h3"));
+  assert.equal(await panel.count(),0);
+  assert.equal(requests.length,2);
+  assert.equal(await field.inputValue(),draft);
 });
 
 test("a reporter asks about the lead from the first editor screen and can inspect both quotations", async t => {

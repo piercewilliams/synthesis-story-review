@@ -949,7 +949,8 @@ async function runAnalysis(kind) {
       try {
         const {offerPrivateSave} = await import("./saved-reviews.mjs");
         if (activeRun !== run) return;
-        offerPrivateSave($("private-review"), {...privateCopy, facts:review.facts, answerEvidence:review.writerAnswer?.evidence});
+        offerPrivateSave($("private-review"), {...privateCopy, facts:review.facts, answerEvidence:review.writerAnswer?.evidence,
+          decisionEvidence:review.reportingDecision?.evidence});
       } catch {
         if (activeRun !== run) return;
         $("private-review").hidden = false;

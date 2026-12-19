@@ -6,6 +6,23 @@ import { factLabels, scoreCaption } from "./article-view.mjs";
 function reportSections(review) {
   const sections = [];
   const add = (tag, text) => { if (text) sections.push({tag, text}); };
+  if (review.reportingDecision) {
+    const {passage,action,why,evidence,followUp} = review.reportingDecision;
+    add("h3","Start with the reporting");
+    add("h4",action);
+    add("p",why);
+    add("p","Your draft · paragraph " + passage.paragraph);
+    add("blockquote",passage.quote);
+    if (evidence) {
+      add("p",evidence.name + " · paragraph " + evidence.paragraph);
+      add("blockquote",evidence.quote);
+    }
+    if (followUp) {
+      add("h4","A question for " + followUp.who);
+      add("p",followUp.question);
+      add("p",followUp.impact);
+    }
+  }
   add("h3", "Writing quality");
   const scores = pointScorecard(review.profile);
   add("p", scores.mean == null ? "An average requires point scores on all five dimensions."

@@ -468,6 +468,91 @@ function countValue(text) {
   if (/^\d/u.test(text)) return Number(text.replaceAll(",",""));
   return text.toLowerCase().split(/[ -]/u).reduce((n,w)=>w==="hundred" ? n*100 : n+integers[w],0);
 }
+
+// A review can anchor both tallies in a later paragraph yet never examine
+// the people comparison above them. Require a single matching pair and
+// an explicit limitation in that very record. Do not infer a headcount.
+export function comparisonRecord(comparison, facts, records) {
+  if (!comparison || !/\b(?:as many|more|fewer) (?:different |distinct |unique )?(?:people|visitors|attendees|guests|residents)\b/iu.test(comparison.quote)) return;
+  if (records.some(record => headcount.test(record.text))) return;
+  const matches = [];
+  for (const {evidence,proposal,quote} of facts) {
+    if (proposal?.kind !== "supported" || !evidence || !entryCount.test(quote)) continue;
+    const record = citationRecord(records,evidence);
+    if (!record) continue;
+    const lines = paragraphs(record.text);
+    if (!locate(lines,evidence)) continue;
+    const text = lines[evidence.paragraph-1].text;
+    if (text.length > 480 || !/\b(?:including (?:repeat (?:entries|visits|admissions|check-ins)|return visits|a return by (?:the )?same (?:person|visitor))|(?:does|do) not (?:count|identify) (?:distinct |individual |unique )?(?:people|visitors))\b/iu.test(text)) continue;
+    const values = [...text.matchAll(new RegExp(entryCount.source,"giu"))].map(m => countValue(m[1]));
+    const cited = [...evidence.quote.matchAll(new RegExp(entryCount.source,"giu"))].map(m => countValue(m[1]));
+    const figures = new Set([...quote.matchAll(/\b\d[\d,]*\b/gu)].map(m => countValue(m[0])));
+    if (values.length !== 2 || values[0] === values[1] ||
+        !values.every(n => Number.isSafeInteger(n) && n > 0 && figures.has(n) && cited.includes(n))) continue;
+    matches.push({name:record.name,paragraph:evidence.paragraph,quote:text});
+  }
+  if (matches.length === 1) return matches[0];
+}
+
+// A tally cannot say what someone gained. Only offer a scene-led angle
+// when the opening introduces the same person and place together and the
+// draft returns to them. An attributed account may already answer it.
+export function hoursFollowUp(comparison, lines, records) {
+  if (!/\b(?:longer|extra|extended|expanded|additional) (?:[\p{L}-]+ ){0,2}hours\b/iu.test(comparison.quote)) return;
+  const opening = lines[0].text.toLowerCase();
+  const later = lines.slice(1).map(line=>line.text).join("\n").toLowerCase();
+  const participant = /\bthe (man|woman|person|visitor|customer|resident|passenger|commuter|student|worker|parent|nurse|teacher|driver|reader|patient|guest|swimmer|shopper) (?:at|by|near|beside) the ([\p{L}-]{2,40})\b/gu;
+  const scenes = [...later.matchAll(participant)].filter(([,person,place])=>
+    new RegExp("\\ban? "+person+"\\b[^.!?]{0,180}\\b"+place+"\\b","u").test(opening));
+  if (scenes.length !== 1) return;
+  const [who,person] = scenes[0];
+  const observer = opening.match(/\b(?:attendant|clerk|coach|instructor|librarian|manager|receptionist|supervisor|volunteer)\b/u)?.[0];
+  if (!observer || observer===person || !later.includes("the "+observer+" ")) return;
+  const account = new RegExp("\\b"+person+"\\b[^.!?\\n]{0,64}\\b(?:said|told|explained|recalled|described|reported|interview)\\b"+
+    "|\\binterview (?:with )?(?:the |an? )?"+person+"\\b","iu");
+  if (account.test(opening) || account.test(later) || records.some(r=>account.test(r.name+"\n"+r.text))) return;
+  return {who,question:"What, if anything, did the extra time let you do?",
+    impact:"Check what the "+observer+" saw. If the hours made a difference, you could open with that experience and keep the closing scene."};
+}
+
+// A service notice can give an accurate time and diversion while leaving
+// the reader to infer what closes. Both instructions must independently
+// match the same notice. A separate direction can resolve the open question.
+export function serviceNoticeGap(draft, lines, facts, records) {
+  if (/\b(?:clos(?:e[ds]?|ing|ure)|shut|blocked|unavailable|out of service|off limits|can(?:no|’|')t use|impassable)\b/iu.test(draft)) return;
+  const diversion = /\b(?:detour|diversion|(?:alternate|alternative|signed|replacement) route)\b/iu;
+  const anchored = facts.filter(f=>f.proposal?.kind==="supported" && f.evidence);
+  const routes = anchored.filter(f=>diversion.test(f.quote) && diversion.test(f.evidence.quote));
+  if (routes.length !== 1) return;
+  const route = routes[0];
+  const record = citationRecord(records,route.evidence);
+  if (!record) return;
+  const source = paragraphs(record.text);
+  const closures = source.filter(line=>/\b(?:will close|will be closed|closes)\b/iu.test(line.text));
+  if (closures.length !== 1) return;
+  const text = closures[0].text;
+  if (text.length > 230 || /\b(?:may|might|if|unless|except|expect|plan|propos\w*|cancel\w*)\b|\?/iu.test(text)) return;
+  const paragraph = source.indexOf(closures[0])+1;
+  const timing = anchored.find(f=>f!==route && f.evidence.name===record.name && f.evidence.paragraph===paragraph &&
+    clockTime.test(f.quote) && clockTime.test(f.evidence.quote));
+  if (!timing || timing.start > route.start || route.start-timing.end > 100) return;
+  const index = lines.findIndex(line=>line.start<=timing.start && line.start+line.text.length>=route.end);
+  if (index<0 || index>2) return;
+  const turn = /\b(?:turn (?:left|right|at)|follow .{1,60} (?:to|until)|from .{1,55} (?:to|at) (?:the )?[\p{L}’-]+ (?:Street|Road|Avenue|Lane|Boulevard))\b/iu;
+  const join = /\b(?:starts?|begins?|ends?|join(?:s| the (?:diversion|detour|route))?|meet)\s+(?:at|near|beside|by|from|outside|opposite)\s+([^.!?\n]{1,60})/giu;
+  const directions = [draft,...records.map(r=>r.text)].some(t=>turn.test(t) ||
+    [...t.matchAll(join)].some(([,place])=>
+      !/^(?:\d|noon\b|midnight\b|dawn\b|dusk\b)/iu.test(place) && !clockTime.test(place)));
+  const publicWay = /\b(?:footbridge|bridge|road|street|walkway|sidewalk|cycleway|crossing|pavement)\b/iu.test(text);
+  return {passage:{paragraph:index+1,quote:draft.slice(timing.start,route.end)},
+    action:"Name what closes before giving the diversion. Keep the hours and the route.",
+    why:"Readers need to know whether the closure affects their trip.",
+    evidence:{name:record.name,paragraph,quote:text},
+    ...(!directions ? {followUp:{who:publicWay ? "public works or the route operator" : "the office responsible for the diversion",
+      question:"Where does someone coming from each direction join the alternate route?",
+      impact:"If the turns differ, give a starting point for each approach."}} : {})};
+}
+
 function repeatEntryLimit(claim, evidence, record) {
   const people = headcount.exec(claim);
   if (!evidence || !people || people.index !== 0 || uncertainTally.test(claim) || headcount.test(record)) return;
@@ -483,6 +568,21 @@ function repeatEntryLimit(claim, evidence, record) {
       reason:"The tally records " + tally[0] + ". A visitor who returned could count more than once.",
       action:"Use the figure for entries or check how many distinct visitors came."};
   }
+}
+
+// A promise of a match need not mean every amount qualifies in full.
+// Only open the question for a bare promise about this very same benefit.
+function missingTerms(quote,evidence,records) {
+  if (!evidence || /\b(?:might|may|could|unless|not|if|up to)\b|\?/iu.test(quote)) return;
+  const claim = /\bdouble (?:the (?:amount|value) of )?(?:each|every|all) ((?:[\p{L}-]+ ){0,2}[\p{L}-]+)/iu.exec(quote);
+  if (!claim) return;
+  const offer = /\b(?:will|can) match ([\p{L}-]+(?: [\p{L}-]+){0,2})/iu.exec(evidence.quote);
+  if (!offer) return;
+  const nouns = phrase=>phrase.toLowerCase().split(" ").map(w=>w.replace(/s$/u,""));
+  const wanted=nouns(claim[1]), actual=nouns(offer[1]);
+  if (!wanted.some((word,i)=>word===actual[i] && /^(?:donation|contribution|gift|deposit|grant|payment|credit|voucher|pledge|saving)$/u.test(word) &&
+    wanted.slice(0,i).every((w,j)=>actual[j]===w))) return;
+  return !records.some(record=>/\b(?:every|each|all|no limit|in full|full amount|double[ds]?|up to|cap(?:ped)?|limit(?:ed)?|maximum|except|eligible|per (?:person|household|donor))\b|[$€£%]|\d\s*:\s*\d/iu.test(record.text));
 }
 
 // A minimum period of continuity does not establish the last day of service.
@@ -902,6 +1002,11 @@ export async function recordFindings(draft, record, reply, draftLines = paragrap
         note.countLimit = true;
         note.reason = "The record leaves the number of " + unit + " open. Can you verify that figure with a separate tally?";
         note.evidence = evidence;
+      } else if (raw.kind === "supported" && missingTerms(passage.quote,evidence,records)) {
+        note.kind = "unconfirmed";
+        note.termsQuestion = true;
+        note.reason = "The offer mentions a match. Readers still need the rate, who qualifies and any limit before counting on twice the value.";
+        note.evidence = evidence;
       } else if (raw.kind !== "advice" && promisesOnlyConsideration(passage.quote, evidence)) {
         note.kind = "unconfirmed";
         note.decisionLimit = true;
@@ -977,6 +1082,7 @@ export function editorialRecord(reading, {editorVersion, reviewer} = {}) {
       : "Compared only with the named reporting record. The editor decides whether it applies.",
     factCheckIncomplete: reading.factCheckIncomplete,
     sourceName: reading.sourceName, takeaway: reading.takeaway, omitted: reading.omitted,
+    ...(reading.reportingDecision ? {reportingDecision:reading.reportingDecision} : {}),
     ...(reading.writerAnswer ? {writerAnswer:reading.writerAnswer} : {}),
     ...(reading.coverage ? {coverage:reading.coverage} : {}),
     unmatchedEvidence: reading.unmatchedEvidence, reportedMiss: reading.reportedMiss || "",
