@@ -161,7 +161,7 @@ function earlierRating(before, row) {
   return group;
 }
 
-function quality(reading, textarea, openPassage, onSelect, workflow, scorecard, previous) {
+function quality(reading, textarea, openPassage, onSelect, workflow, scorecard, previous, ratingReturn) {
   const {profile, genre} = reading;
   const box = el("details", null, "review-profile review-section");
   box.open = true;
@@ -194,6 +194,8 @@ function quality(reading, textarea, openPassage, onSelect, workflow, scorecard, 
   const source = el("div");
   const controls = el("div", null, "quality-controls");
   evidence.append(selected, question, quote, source, reason, action, controls);
+  const navigation = ratingReturn && el("div", null, "quality-controls rating-navigation");
+  if (navigation) quote.after(navigation);
 
   function refreshSource(row) {
     const panel = ratingSource(reading, row, workflow.draft);
@@ -226,7 +228,10 @@ function quality(reading, textarea, openPassage, onSelect, workflow, scorecard, 
     const edit = button("Edit in draft", "link-button");
     edit.addEventListener("click", () => workflow.find(row));
     if (!ratingNotes.has(row.id)) ratingNotes.set(row.id, ratingNote(row));
-    controls.replaceChildren(workflow.controls(row), edit, ratingNotes.get(row.id));
+    controls.replaceChildren(workflow.controls(row));
+    if (navigation) navigation.replaceChildren(ratingReturn(row.id), edit);
+    else controls.append(edit);
+    controls.append(ratingNotes.get(row.id));
     if (row.id === "clarity") {
       const context = reading.findings.find(note => note.category === "reader-context");
       if (context) {
@@ -1055,7 +1060,7 @@ export function showArticle(container, reading, textarea, onEdit, options = {}) 
       quote.hidden = shared;
       line.querySelector("a").hidden = !shared;
     }
-  }, workflow, scorecard, previous);
+  }, workflow, scorecard, previous, options.ratingReturn);
   if (structure) structure.open = expandStructure;
   const count = reading.paragraphCount;
   const scopeLine = el("p", count + (count === 1 ? " paragraph" : " paragraphs") + " submitted. " +

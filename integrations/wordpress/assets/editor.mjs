@@ -26,6 +26,11 @@ function button(label,fn,primary=false) {
   control.addEventListener("click",fn);
   return control;
 }
+function focusReading(host) {
+  const title=host.querySelector(".draft-score-summary h3");
+  title.focus({preventScroll:true});
+  title.scrollIntoView({block:"start"});
+}
 function field(parent,label,type="textarea") {
   const container=node("label"), input=node(type);
   container.append(node("span",label),input);
@@ -56,7 +61,14 @@ function frame(host) {
     const href=anchor?.getAttribute("href") || "";
     if (href.startsWith("#") && href.length>1) {
       const target=root.getElementById(href.slice(1));
-      if (target) {event.preventDefault(); if (target.tagName==="DETAILS") target.open=true; target.scrollIntoView({block:"start"});}
+      if (target) {
+        event.preventDefault();
+        if (target.tagName==="DETAILS") target.open=true;
+        const start=target.querySelector(":scope > summary") || target;
+        if (start===target && !start.hasAttribute("tabindex")) start.tabIndex=-1;
+        start.focus({preventScroll:true});
+        start.scrollIntoView({block:"start"});
+      }
     } else if (/^(quality-profile|faq|article-example)\.html(?:#|$)/u.test(href)) {
       anchor.href=new URL(href,"https://storyreview.synthesiswork.org/").href;
       anchor.target="_blank"; anchor.rel="noopener";
@@ -114,6 +126,17 @@ function showReading(host,current,{prior,restore,reread,onEdit,kept=[],storyCopy
     onEdit?.(current);
   },{
     editorBridge:draftBridge, giveFeedback:feedback.open, keptPassages:kept, storyCopy,
+    // The evidence can be several screens away from the five scores.
+    ratingReturn:id=>{
+      const back=button("Back to scores",()=>{
+        const scores=body.querySelectorAll(".component-scores button");
+        const selected=Array.from(scores).find(item=>item.dataset.axis===id);
+        selected.focus({preventScroll:true});
+        selected.scrollIntoView({block:"center"});
+      });
+      back.className="link-button";
+      return back;
+    },
     previous:conditions?.length===0 ? prior.reading : null,
     revision:change ? {changes:change.changes,conditions,restore:()=>{
       if (textarea.value!==input.draft) return false;
@@ -294,6 +317,7 @@ function mountEditor(host,postId,wp) {
     (config.mode==="private" ? config.retention : "The plugin keeps a receipt for 24 hours. The provider and host set their own retention policies.")+
     " Review notes stay in this tab. WordPress can autosave edits you choose.";
   const status=node("p",null,"status"); status.setAttribute("role","status");
+  status.tabIndex=-1;
   const result=node("div"), endpoint="/synthesis-story-review/v1/posts/"+postId+"/reviews";
   const changed=node("p",null,"review-changed");
   changed.setAttribute("role","status");
@@ -356,7 +380,7 @@ function mountEditor(host,postId,wp) {
         display(earlier,null,earlierKeeps(earlier));
         status.textContent="Earlier wording restored in the post. These ratings apply to the earlier draft.";
         updateCount();
-        result.scrollIntoView({block:"start"});
+        focusReading(result);
         return true;
       }
     });
@@ -389,6 +413,11 @@ function mountEditor(host,postId,wp) {
     }
     const controls=[run,check,retry,scope,genre,reporting.sources,audience,question];
     busy=true;
+    // Disabling the focused button loses its place. Give the request a stable
+    // focus target and let the writer move elsewhere while the reply arrives.
+    status.textContent=translate("Reading your story and the reporting you supplied…");
+    status.focus({preventScroll:true});
+    status.scrollIntoView({block:"nearest"});
     for (const control of controls) control.disabled=true;
     try {
       const current=reviewInput({draftId:"post-"+postId,draft:snapshot.draft,genre:genre.value,...(selection?{excerpt:true}:{}),
@@ -409,7 +438,6 @@ function mountEditor(host,postId,wp) {
           bridge:editorBridge(wp,snapshot,selection)};
       }
       if (!previous.bridge.matches()) throw new Error("The post changed after this request. Choose Run review for the current text.");
-      status.textContent="Reading your story and the reporting you supplied…";
       const {input,operation}=previous;
       reporting.clearRemoval();
       receipt=operation;
@@ -425,7 +453,7 @@ function mountEditor(host,postId,wp) {
       previous=null;
       receipt=null;
       check.hidden=true; retry.hidden=true;
-      result.scrollIntoView({block:"start"});
+      if (status.matches(":focus")) focusReading(result);
     } catch (error) {
       status.textContent=error.message || "The connection ended before the site returned a review. Your draft is still open.";
       if (previous) {check.hidden=false; retry.hidden=config.mode!=="private" || !previous.bridge.matches(); run.textContent=translate("Start a new review");}
@@ -436,7 +464,7 @@ function mountEditor(host,postId,wp) {
     }
   }
   const run=button("Run review",()=>submit(false),true);
-  form.append(reporting.summary,node("p",notice+" Each revision you ask to review uses the same connection. Feedback stays in this tab until you copy it.","privacy"),run,check,retry,status);
+  form.append(reporting.summary,node("p",notice+" Each revision you ask to review uses the same connection. Feedback stays in this tab until you copy it.","privacy"),status,run,check,retry);
   main.append(form,result); about(main);
   scope.addEventListener("change",updateCount); updateCount();
   // Calculate the count when the blocks or selection change, while this panel is visible.
@@ -468,7 +496,32 @@ async function initialize() {
         for (const old of sessions.values()) old.unsubscribe?.();
         sessions.clear();
         const host=document.createElement("div"); host.className="story-review-panel";
-        session={host,...mountEditor(host,postId,{data:registry,richText:wp.richText,apiFetch:wp.apiFetch})}; sessions.set(postId,session);
+        function focusBlock(id) {
+          const blocks=registry.dispatch("core/block-editor");
+          // WordPress places its initial caret as the block gains focus.
+          // Complete that render before asking it to select the quoted words.
+          if (registry.select("core/block-editor").getSelectedBlockClientId()===id) {
+            wp.element.flushSync(()=>blocks.clearSelectedBlock());
+          }
+          wp.element.flushSync(()=>{
+            if (window.matchMedia("(max-width: 782px)").matches &&
+                registry.select("core/edit-post")?.getActiveGeneralSidebarName?.()==="synthesis-story-review/review") {
+              registry.dispatch("core/edit-post").closeGeneralSidebar();
+            }
+            blocks.selectBlock(id);
+          });
+          // An iframe keeps its own selection while the sidebar has focus.
+          // A second jump to that paragraph must also return the keyboard.
+          const frames=host.ownerDocument.querySelectorAll('iframe[name="editor-canvas"]');
+          for (const frame of frames) {
+            const doc=frame.contentDocument;
+            if (doc && !doc.hasFocus() && doc.querySelector('[data-block="'+CSS.escape(id)+'"]')) {
+              frame.contentWindow.focus();
+              break;
+            }
+          }
+        }
+        session={host,...mountEditor(host,postId,{data:registry,richText:wp.richText,apiFetch:wp.apiFetch,focusBlock})}; sessions.set(postId,session);
       }
       mount.current.append(session.host);
       session.refresh?.();

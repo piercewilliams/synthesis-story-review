@@ -115,9 +115,12 @@ export function editorBridge(wp, initial, selection) {
       return current().draft===initial.draft;
     },
     find(range) {
+      // A manual edit can put identical words at the same offset in a
+      // different block. In that case show the submitted text in the panel.
+      if (expected!==data().getBlocks()) return false;
       const now=current(), row=owner(now,range);
       if (!row || now.draft.slice(range.start,range.end)!==range.text) return false;
-      dispatch().selectBlock(row.id);
+      wp.focusBlock(row.id);
       if (!row.readOnly && typeof dispatch().selectionChange === "function") {
         dispatch().selectionChange(row.id,row.attribute,range.start-row.start,range.end-row.start);
       }

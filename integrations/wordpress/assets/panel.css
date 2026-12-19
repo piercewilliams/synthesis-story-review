@@ -53,6 +53,11 @@
 .primary {color:#fff;background:var(--accent);border:1px solid var(--accent);}
 .secondary {background:#fff;color:var(--accent);border:1px solid var(--border);}
 .status {margin:.2rem 0;}
+.story-form > .status:empty {display:none;}
+.workspace :is(.status,.draft-score-summary h3,.quality-evidence):focus-visible {outline:3px solid #235d84;outline-offset:2px;}
+.workspace :is(.draft-score-summary h3,.status,.review-section > summary) {scroll-margin-block:3.5rem;}
+.rating-navigation {margin-block:-.35rem 0;}
+.rating-navigation button {text-underline-offset:.18em;}
 .review-changed {padding:.7rem .85rem;margin:.8rem 0;background:var(--warning-bg);border-inline-start:3px solid var(--warning-border);font-size:.95rem;}
 .decision-ledger .copy-control .subtle {flex-basis:100%;margin:.25rem 0;}
 .decision-ledger .copy-control button:disabled {opacity:.65;cursor:default;}

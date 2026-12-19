@@ -148,6 +148,7 @@ function editorFixture(draft) {
     plugins:{registerPlugin:(_,plugin)=>plugin.render()},data:{useRegistry:()=>registry},
     apiFetch:async request=>{
       window.requests.push(structuredClone(request));
+      if (window.delayReply) await new Promise(resolve=>{window.finish=resolve;});
       if (window.savedReply) return {mode:"native",provider:"example",model:"Saved reading",raw:window.savedReply};
       throw new Error("The connection ended.");
     }
@@ -163,6 +164,70 @@ async function openLibraryReading(page) {
   await page.locator(".component-scores button").first().waitFor();
   assert.equal(await page.locator(".component-scores button").count(),5);
 }
+
+test("WordPress keyboard users reach the returned reading and get back from a passage to its score",async t=>{
+  await withInstalledEditor(t,async page=>{
+    const {source}=libraryTrial.input;
+    await page.evaluate(reply=>{window.savedReply=JSON.stringify(reply);},libraryTrial.reply);
+    await page.getByLabel("Name of the record").fill(source.name);
+    await page.getByLabel("Passage from the record").fill(source.text);
+    const tab=page.context().browser().browserType().name()==="webkit"?"Alt+Tab":"Tab";
+    const focused=async loc=>loc.evaluate(el=>el.matches(":focus"));
+    const reach=async(loc,max)=>{
+      for (let i=0;i<max && !await focused(loc);i++) await page.keyboard.press(tab);
+      assert.ok(await focused(loc),String(loc));
+    };
+    await button(page,"Run review").focus();
+    await page.keyboard.press("Enter");
+    const desk=page.getByRole("region",{name:"Your editing plan"});
+    const heading=desk.getByRole("heading",{name:"Your second read"});
+    await heading.waitFor();
+    assert.ok(await focused(heading),"the result heading receives focus");
+    const ratings=desk.locator(".component-scores button");
+    const score=desk.locator(".component-scores [data-axis=clarity]");
+    await reach(ratings.first(),1);
+    await reach(score,3);
+    await page.keyboard.press("Enter");
+    const evidence=desk.getByRole("region",{name:"Passage behind the rating"});
+    assert.ok(await focused(evidence));
+    assert.equal(await evidence.locator("mark").first().innerText(),libraryTrial.reply.profile[3].quote);
+    await reach(button(evidence,"Back to scores"),2);
+    await page.keyboard.press("Enter");
+    assert.ok(await focused(score));
+    await reach(desk.locator(".review-change").getByRole("button",{name:"Use",exact:true}),6);
+    await page.evaluate(()=>window.postChanges.append(" A new paragraph needs a fresh read."));
+    await score.focus();
+    await page.keyboard.press("Enter");
+    await reach(button(evidence,"Edit in draft"),3);
+    await page.keyboard.press("Enter");
+    const earlier=page.getByLabel("Text submitted for this review");
+    assert.ok(await focused(earlier));
+    assert.equal(await earlier.evaluate(el=>el.value.slice(el.selectionStart,el.selectionEnd)),libraryTrial.reply.profile[3].quote);
+    assert.equal(await earlier.inputValue(),libraryTrial.input.draft);
+    assert.equal(await page.evaluate(()=>window.requests.length),1);
+  },{post:true});
+});
+
+test("a delayed WordPress reading leaves a writer who moved on in control",async t=>{
+  await withInstalledEditor(t,async page=>{
+    await page.evaluate(reply=>{
+      window.delayReply=true;
+      window.savedReply=JSON.stringify(reply);
+    },libraryTrial.reply);
+    const {source}=libraryTrial.input;
+    await page.getByLabel("Name of the record").fill(source.name);
+    await page.getByLabel("Passage from the record").fill(source.text);
+    await button(page,"Run review").focus();
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(()=>typeof window.finish==="function");
+    const example=button(page,"Try the library example");
+    await example.focus();
+    const top=await example.evaluate(el=>el.getBoundingClientRect().top);
+    await page.evaluate(()=>window.finish());
+    await page.getByRole("region",{name:"Your editing plan"}).waitFor();
+    assert.deepEqual(await example.evaluate(el=>[el.matches(":focus"),el.getBoundingClientRect().top]),[true,top]);
+  },{post:true});
+});
 
 test("WordPress previews the words and coverage gaps for the current post or excerpt before sending",async t=>{
   await withInstalledEditor(t,async page=>{

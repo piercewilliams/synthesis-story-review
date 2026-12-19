@@ -30,7 +30,7 @@ function draftSite() {
       blocks.splice(index,0,item);
     }
   };
-  const wp={data:{select:()=>store,dispatch:()=>store,batch:fn=>fn()},
+  const wp={data:{select:()=>store,dispatch:()=>store,batch:fn=>fn()},focusBlock:id=>store.selectBlock(id),
     richText:{create:({html,text})=>({text:text??html,formats:[]}),toHTMLString:({value})=>value.text,
       insert:(old,value,start,end)=>({text:old.text.slice(0,start)+value.text+old.text.slice(end)})}};
   const initial=blockSnapshot(wp),bridge=editorBridge(wp,initial);
@@ -40,6 +40,21 @@ function draftSite() {
   };
   return {store,locked,initial,bridge,replace,now:()=>blockSnapshot(wp)};
 }
+
+test("a passage jump never targets a new paragraph in place of the reviewed one",()=>{
+  const {store,initial,bridge}=draftSite();
+  const selected=[];
+  store.selectBlock=id=>selected.push(id);
+  store.selectionChange=(...range)=>selected.push(range);
+  const row=initial.rows[1];
+  assert.equal(bridge.find(row),true);
+  assert.deepEqual(selected,["block-1",["block-1","content",0,4]]);
+  selected.length=0;
+  store.moveBlocksToPosition(["block-2"],"","",1);
+  store.updateBlockAttributes("block-2",{content:row.text});
+  assert.equal(bridge.find(row),false);
+  assert.deepEqual(selected,[]);
+});
 
 test("restoring a reread reverses only the panel's edits and its paragraph move",()=>{
   const {initial,bridge,replace,now}=draftSite();
