@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { chromium, devices, webkit } from "playwright-core";
 import { axes } from "../../article-review.mjs";
 import { libraryStory, libraryTrial } from "../../library-reading.mjs";
+import { checkDecisionJumps } from "./decision-jumps.mjs";
 
 test("a writer can try WordPress without sending or replacing the open draft", async t => {
   const {browser,url}=await openSite(t,{},process.env.STORY_REVIEW_TEST_BROWSER==="webkit" ? webkit : chromium);
@@ -1433,6 +1434,18 @@ test("a reader can open the scoring answer directly and understand the separate 
   const levels = page.locator('section[aria-labelledby="rings"]');
   assert.match(await levels.innerText(), /missing score never counts as zero/i);
   assert.doesNotMatch(await levels.innerText(), /the library feature/i);
+});
+
+test("keyboard routes to editing choices in the full article example",async t=>{
+  const {browser,url}=await openSite(t,{},process.env.STORY_REVIEW_TEST_BROWSER==="webkit" ? webkit : chromium);
+  for (const width of [1280,640,320]) {
+    const page=await browser.newPage({viewport:{width,height:680},reducedMotion:"reduce"});
+    await page.goto(url+"/article-example.html");
+    const plan=page.getByRole("region",{name:"Your editing plan"});
+    await plan.waitFor();
+    await checkDecisionJumps(page,plan);
+    await page.close();
+  }
 });
 
 test("the library practice leads with the gate, compares only the saved lead and returns to the reporter’s other choices",async t=>{
