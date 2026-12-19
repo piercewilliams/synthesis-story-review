@@ -45,6 +45,7 @@ export const genreGuides = {
 };
 export const genres = ["Auto", ...Object.keys(genreGuides)];
 export const articleCharacterLimit = 48000;
+export const articleFieldLimits = Object.freeze({assignment:4000,question:600});
 export async function sha256(text) {
   const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
   return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, "0")).join("");
@@ -120,10 +121,10 @@ export function articleInput(input) {
   let reporting;
   try { reporting = reportingInput(checkedReporting(input)); }
   catch (error) { throw new UnreadableReview(error.message); }
-  if (input.assignment != null && (!countWords(input.assignment) || input.assignment.length > 4000)) {
+  if (input.assignment != null && (!countWords(input.assignment) || input.assignment.length > articleFieldLimits.assignment)) {
     throw new UnreadableReview("Provide a writing assignment of 1 to 4,000 characters.");
   }
-  if (input.question !== undefined && (!countWords(input.question) || input.question.length > 600)) {
+  if (input.question !== undefined && (!countWords(input.question) || input.question.length > articleFieldLimits.question)) {
     throw new UnreadableReview("Use 1 to 600 characters for your editorial question.");
   }
   if (input.excerpt !== undefined && typeof input.excerpt !== "boolean") throw new UnreadableReview("Identify an excerpt with true or false.");

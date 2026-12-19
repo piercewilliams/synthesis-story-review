@@ -404,6 +404,94 @@ test("WordPress submits only the named reporting the writer sees and never retri
   },{post:true});
 });
 
+test("WordPress shows the combined review limit and takes the writer to the right record before sending",async t=>{
+  await withInstalledEditor(t,async page=>{
+    const {draft,source}=libraryTrial.input;
+    const [gate,board]=source.text.split("\n\n");
+    const run=button(page,"Run review"),size=page.locator(".review-size");
+    const rows=page.locator(".source-input");
+    const record=i=>rows.nth(i).getByLabel("Passage from the record");
+    const question=page.getByLabel("What would you like");
+    const assignment=page.getByLabel("Audience or assignment");
+    await rows.first().getByLabel("Name of the record").fill(" Gate ");
+    await record(0).fill(gate);
+    await button(page,"Add another record").click();
+    await rows.last().getByLabel("Name of the record").fill("Board");
+    const url="https://example.test/café";
+    await rows.last().getByLabel("Link to this record").fill(url);
+    await question.fill(" Which dates? ");
+    await assignment.fill(" City desk ");
+    const rest=draft+"Gate"+gate+"Board"+new URL(url).href+"Which dates?"+"City desk";
+    const exact=board.padEnd(48000-rest.length,"a");
+    await record(1).fill(exact+"📚");
+    assert.ok(await run.isDisabled());
+    assert.match(await size.innerText(),/2 characters over/);
+    await button(page,"Go to record 2").click();
+    assert.ok(await record(1).evaluate(f=>f.matches(":focus")));
+    await button(page,"Remove record 1").click();
+    assert.ok(await run.isEnabled());
+    await button(page,"Undo removal").click();
+    assert.ok(await run.isDisabled());
+    assert.ok(await button(page,"Go to record 2").isVisible());
+    await record(1).fill(exact);
+    assert.ok(await run.isEnabled());
+    assert.match(await size.innerText(),/48,000 of 48,000/);
+    assert.equal(await page.evaluate(()=>window.requests.length),0);
+    // A silent autofill must not slip through the preview or call a provider.
+    await record(1).evaluate(f=>{f.value+="!";});
+    await run.click();
+    assert.equal(await page.evaluate(()=>window.requests.length),0);
+    assert.match(await size.innerText(),/1 character over/);
+    assert.ok(await run.isDisabled());
+    assert.ok(await size.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    await record(1).fill(exact);
+    await run.click();
+    await button(page,"Retrieve this private review").waitFor();
+    const sent=await page.evaluate(()=>window.requests.map(r=>r.data.input));
+    assert.equal(sent.length,1);
+    assert.equal(sent[0].draft,draft);
+    assert.deepEqual(sent[0].sources,[{name:"Gate",text:gate},{name:"Board",text:exact,url:new URL(url).href}]);
+  },{post:true});
+});
+
+test("WordPress previews question, assignment and block limits without cutting the writer’s text",async t=>{
+  await withInstalledEditor(t,async page=>{
+    const run=button(page,"Run review"),size=page.locator(".review-size");
+    const question=page.getByLabel("What would you like"),assignment=page.getByLabel("Audience or assignment");
+    for (const [field,max,limit] of [[question,600,"600"],[assignment,4000,"4,000"]]) {
+      const exact="a".repeat(max-2)+"📚";
+      await field.fill(exact+"Z");
+      assert.ok(await run.isDisabled());
+      assert.equal(await field.inputValue(),exact+"Z");
+      assert.equal(await field.getAttribute("aria-invalid"),"true");
+      const hint=await field.evaluate(f=>f.getRootNode().getElementById(f.getAttribute("aria-describedby"))?.textContent);
+      assert.ok(hint.includes(limit));
+      await field.fill(exact);
+      assert.ok(await run.isEnabled());
+      assert.equal(await field.getAttribute("aria-invalid"),null);
+      await field.fill("");
+    }
+    // The story with a caption fits. Its additional block description puts it over.
+    await page.evaluate(n=>{
+      window.postChanges.append("x".repeat(n));
+      window.postChanges.insert([{name:"core/image",clientId:"photo",attributes:{caption:"Desk"}}]);
+    },48000-libraryTrial.input.draft.length-6);
+    assert.ok(await run.isDisabled());
+    assert.match(await size.innerText(),/block/i);
+    await button(page,"Change reading scope").click();
+    assert.ok(await page.getByLabel("Reading scope").evaluate(f=>f.matches(":focus")));
+    await page.evaluate(()=>window.postChanges.select("0"));
+    await page.getByLabel("Reading scope").selectOption("excerpt");
+    assert.ok(await run.isEnabled());
+    assert.equal(await page.evaluate(()=>window.requests.length),0);
+    await run.click();
+    await button(page,"Retrieve this private review").waitFor();
+    const input=await page.evaluate(()=>window.requests[0].data.input);
+    assert.equal(input.excerpt,true);
+    assert.equal(input.draft,libraryTrial.input.draft.split("\n\n")[0]);
+  },{post:true});
+});
+
 test("WordPress helps fix incomplete records, makes the limit visible and can send a story alone",async t=>{
   await withInstalledEditor(t,async page=>{
     const row=page.locator(".source-input").first(), run=button(page,"Run review");
@@ -427,6 +515,11 @@ test("WordPress helps fix incomplete records, makes the limit visible and can se
     await blocked(text);
     await text.fill("The board will consider the trial.");
     assert.doesNotMatch(await page.locator(".reporting-summary").innerText(),/Check record/);
+    assert.equal(await page.locator(".story-form .status").textContent(),"");
+    await name.fill("N".repeat(181));
+    assert.equal(await name.getAttribute("aria-invalid"),"true");
+    await name.fill("Notice");
+    assert.equal(await name.getAttribute("aria-invalid"),null);
     await link.fill("ftp://example.test");
     await blocked(link);
     await link.fill("");

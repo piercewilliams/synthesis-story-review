@@ -6,6 +6,7 @@ import {changedReviewConditions} from "../engine/article-edits.mjs";
 import {blockSnapshot,editorBridge} from "./blocks.mjs";
 import {serviceReading} from "./service-reading.mjs";
 import {reportingPanel} from "./reporting.mjs";
+import {reviewSize} from "./review-size.mjs";
 
 const config=window.synthesisStoryReview, wp=window.wp;
 function asset(path) {
@@ -294,7 +295,7 @@ function mountEditor(host,postId,wp) {
   for (const [name,value] of [["Whole story","whole"],["Selected block and its contents","excerpt"]]) { const o=node("option",name);o.value=value;scope.append(o); }
   const showScope=readingScope(form);
   scope.setAttribute("aria-describedby","review-scope-count");
-  let chosen=null;
+  let chosen=null,preview=null;
   const selectionNow=()=>scope.value==="excerpt" ? (blocks().getSelectedBlockClientId() || chosen || "no-selection") : null;
   const updateCount=()=>{
     const selected=blocks().getSelectedBlockClientId();
@@ -303,7 +304,8 @@ function mountEditor(host,postId,wp) {
     reporting.setDraft(snapshot.draft);
     showScope(snapshot,post().getEditedPostAttribute("title") || translate("Untitled post"),scope.value==="excerpt");
     scope.setAttribute("aria-describedby",snapshot.coverage ? "review-scope-count review-scope-gaps" : "review-scope-count");
-    run.disabled=busy || !snapshot.draft.trim();
+    preview=snapshot;
+    updateSize(snapshot);
     updateReading(snapshot);
   };
   const genre=field(form,"Article type","select");
@@ -312,11 +314,20 @@ function mountEditor(host,postId,wp) {
   form.append(reporting.sources);
   const audience=field(form,"Audience or assignment (optional)");
   const question=field(form,"What would you like a second opinion on? (optional)");
+  const size=reviewSize({node,button,translate},{scope,audience,question,reporting});
+  function updateSize(snapshot) {
+    if (status.textContent===recordPrompt && !reporting.sources.querySelector("[aria-invalid=true]")) status.textContent="";
+    const fits=size.update(snapshot);
+    run.disabled=busy || !fits || !snapshot.draft.trim();
+    retry.disabled=busy || !fits;
+    return fits;
+  }
   const destination=config.mode==="private" ? "Your publisher’s service at "+config.destination : "Your site’s "+config.destination+" connection";
   const notice=destination+" receives the story, any reporting, and your question when you run the review. Your site covers model usage. "+
     (config.mode==="private" ? config.retention : "The plugin keeps a receipt for 24 hours. The provider and host set their own retention policies.")+
     " Review notes stay in this tab. WordPress can autosave edits you choose.";
   const status=node("p",null,"status"); status.setAttribute("role","status");
+  const recordPrompt=translate("Check the highlighted reporting record before sending.");
   status.tabIndex=-1;
   const result=node("div"), endpoint="/synthesis-story-review/v1/posts/"+postId+"/reviews";
   const changed=node("p",null,"review-changed");
@@ -344,7 +355,10 @@ function mountEditor(host,postId,wp) {
     lastText=next;
   }
   function invalidateReplay() {
-    if (active) updateCount();
+    if (preview) {
+      updateSize(preview);
+      updateReading(preview);
+    }
     if (!previous || busy) return;
     previous=null;
     retry.hidden=true;
@@ -407,8 +421,14 @@ function mountEditor(host,postId,wp) {
       return;
     }
     const records=reporting.collect(snapshot.draft);
+    if (!updateSize(snapshot)) {
+      previous=null;
+      retry.hidden=true;
+      size.focus();
+      return;
+    }
     if (!records) {
-      status.textContent="Check the highlighted reporting record before sending.";
+      status.textContent=recordPrompt;
       return;
     }
     const controls=[run,check,retry,scope,genre,reporting.sources,audience,question];
@@ -421,8 +441,7 @@ function mountEditor(host,postId,wp) {
     for (const control of controls) control.disabled=true;
     try {
       const current=reviewInput({draftId:"post-"+postId,draft:snapshot.draft,genre:genre.value,...(selection?{excerpt:true}:{}),
-        ...(records.length?{sources:records}:{}),...(audience.value.trim()?{assignment:audience.value.trim()}:{}),
-        ...(question.value.trim()?{question:question.value.trim()}:{}),...(snapshot.coverage?{coverage:snapshot.coverage}:{})});
+        ...(records.length?{sources:records}:{}),...size.brief(),...(snapshot.coverage?{coverage:snapshot.coverage}:{})});
       // Compare the entire request again. A browser can fill a control without emitting an input event.
       if (replay && (previous.selection!==selection || JSON.stringify(current)!==JSON.stringify(previous.input))) {
         previous=null;
@@ -464,7 +483,8 @@ function mountEditor(host,postId,wp) {
     }
   }
   const run=button("Run review",()=>submit(false),true);
-  form.append(reporting.summary,node("p",notice+" Each revision you ask to review uses the same connection. Feedback stays in this tab until you copy it.","privacy"),status,run,check,retry);
+  run.setAttribute("aria-describedby","review-size-count review-size-advice");
+  form.append(reporting.summary,node("p",notice+" Each revision you ask to review uses the same connection. Feedback stays in this tab until you copy it.","privacy"),size.panel,status,run,check,retry);
   main.append(form,result); about(main);
   scope.addEventListener("change",updateCount); updateCount();
   // Calculate the count when the blocks or selection change, while this panel is visible.

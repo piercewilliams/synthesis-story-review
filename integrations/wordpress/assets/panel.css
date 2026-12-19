@@ -36,7 +36,14 @@
 .record-heading strong,.reporting-summary strong {color:#183b2c;font-size:.91rem;}
 .record-removal {margin-top:.65rem;background:#f1f5ef;padding:.4rem;font-size:.9rem;}
 .record-error {color:#912c17;}
-.workspace .source-input [aria-invalid=true] {border:2px solid #912c17;}
+.workspace .story-form [aria-invalid=true] {border:2px solid #912c17;}
+.review-size {font-size:.9rem;color:var(--text-muted);font-variant-numeric:tabular-nums;}
+.review-size p {margin:0;}
+.review-size.over-limit {border-inline-start:3px solid #912c17;padding:.65rem .85rem;background:var(--warning-bg);color:var(--text);}
+.review-size.over-limit p:first-child {font-weight:600;color:#842b16;}
+.review-size.over-limit p+p {margin:.3rem 0 .55rem;}
+.review-size button {min-height:44px;}
+.story-form button:disabled {cursor:default;opacity:.65;}
 .record-error {font-size:.9rem;margin:-.25rem 0 0;}
 .reporting-fields > button {margin:.8rem 0 .25rem;}
 .reporting-fields button {min-height:44px;}

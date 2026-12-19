@@ -3,7 +3,7 @@ Tags: block editor, editing, journalism, fact checking
 Requires at least: 7.0
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 0.3.1
+Stable tag: 0.3.2
 License: MIT
 License URI: https://opensource.org/license/mit
 
@@ -53,6 +53,11 @@ Remove takes a record off the list. Undo removal brings back the last record you
 
 A link is optional. Your WordPress site receives it with the passage and forwards it if you use a private Story Review service. The plugin does not open the link. Share only material you have permission to send. Changing your reporting after an interrupted request requires a new review. It may count against the site allowance.
 
+= What if the review is too long? =
+The count above Run review includes your story, block descriptions, reporting passages, record names, links, assignment and question. They share a limit of 48,000 characters. The assignment can use up to 4,000 and the question up to 600. Some symbols count as two characters.
+
+If a long record pushes you over the limit, use the shortcut to return to its passage. Keep the lines that support the claim and enough context to judge them. To review part of a long story, select a block in the post and choose Selected block and its contents under Reading scope. Your full post stays in WordPress.
+
 = How can I check whether an edit helped? =
 Select Use or Adapt on a passage. Choose Review this revision in Your editing decisions to get a fresh reading. Select a rating to compare the passages and explanations. If the reviewer or the assignment changed, compare the words directly. Restore earlier wording brings back the earlier text only while your post still matches the revision.
 
@@ -74,6 +79,9 @@ You can read the finding and copy it. Automatic editing requires a current, edit
 The plugin shares its editorial rubric, source checks and review interface with the [open-source project](https://github.com/synthesisengineering/synthesis-story-review). The source and reproducible build are under integrations/wordpress.
 
 == Changelog ==
+
+= 0.3.2 =
+* See how much fits before you send a review. Jump to a long record or switch to an excerpt without losing your work.
 
 = 0.3.1 =
 * Preview the words in the current reading and see which parts of a post need your own check.
