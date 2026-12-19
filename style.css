@@ -668,6 +668,27 @@ textarea:focus {
 .source-entry textarea { min-height:3.5rem; }
 .editor-desk { margin: .5rem 0 1.25rem; padding: clamp(.65rem, 1.7vw, 1.4rem); border-top:3px solid #305443; background: var(--surface); color: var(--text); scroll-margin-top: .4rem; }
 .editor-desk h3 { margin: 0 0 .4rem; font-size: 1.15rem; }
+.decision-jumps:not(:focus-within) {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.decision-jumps:focus-within {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .4rem 1rem;
+  margin-bottom: .65rem;
+}
+.decision-jumps .link-button {
+  min-height: 44px;
+  max-width: 100%;
+  white-space: normal;
+  text-align: start;
+}
+.decision-jumps button, .first-reading h4 { scroll-margin-block: 4rem; }
+.first-reading h4:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .draft-score-summary { display:flex; flex-wrap:wrap; align-items:baseline; gap:.15rem 1rem; padding-bottom:.65rem; }
 .draft-score-summary h3 { margin:0 auto 0 0; font:650 clamp(1.35rem,3vw,2.05rem)/1.2 var(--font-serif); letter-spacing:-.035em; }
 .score-explanation { flex-basis:100%; margin:0; font-size:.9rem; }

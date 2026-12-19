@@ -357,6 +357,20 @@ function decisionSection(label, type) {
   return section;
 }
 
+function decisionJumps(sections) {
+  const nav = el("nav", null, "decision-jumps");
+  nav.setAttribute("aria-label", "Editing choices");
+  for (const section of sections) {
+    const label = section.getAttribute("aria-label");
+    const jump = button("Jump to " + label.toLowerCase(), "link-button");
+    // Source decisions replace the check heading. Find its current node
+    // inside this reading, including when WordPress uses a shadow root.
+    jump.addEventListener("click", () => focusAt(section.querySelector("h4")));
+    nav.append(jump);
+  }
+  return nav;
+}
+
 export function passageToKeep(profile, plan, facts, changes) {
   const overlaps = (a,b) => a.start < b.end && b.start < a.end;
   const grounded = row => row.quote && !changes.some(edit => overlaps(row,edit)) &&
@@ -1041,6 +1055,9 @@ function editorDesk(reading, textarea, workflow, showAxis, previous, revision, s
   const changes = reading.plan.filter(edit => edit.kind !== "keep");
   const firstRead = el("div", null, "first-reading");
   firstRead.append(...openingPassages(reading,changes,workflow), decisionSection("What still needs checking","check"));
+  // A returned reading focuses its first heading. Keep the usual next Tab
+  // and let Shift+Tab reach the passage shortcuts from there.
+  box.append(decisionJumps(firstRead.children));
   const body = el("div", null, "review-body");
   const actions = el("div", null, "review-actions");
   const remaining = el("section", null, "more-open-claims");

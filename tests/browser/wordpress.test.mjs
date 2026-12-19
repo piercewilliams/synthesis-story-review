@@ -11,6 +11,7 @@ import {chromium, webkit, devices} from "playwright-core";
 import {libraryTrial} from "../../library-reading.mjs";
 import {reviewEngineVersion,serializeReview} from "../../review-contract.mjs";
 import {readArticle} from "../../article-review.mjs";
+import {checkDecisionJumps} from "./decision-jumps.mjs";
 
 const button=(root,name)=>root.getByRole("button",{name,exact:true});
 const origin="https://wordpress.example.test";
@@ -52,6 +53,19 @@ async function withInstalledEditor(t,exercise,{post=false,mode="private",access=
     await page.close();
   }
 }
+
+test("keyboard routes to editing choices in the installed WordPress example",async t=>{
+  await withInstalledEditor(t,async page=>{
+    const plan=page.getByRole("region",{name:"Your editing plan"});
+    await plan.waitFor();
+    await checkDecisionJumps(page,plan);
+    await button(plan.locator(".review-keep"),"Keep").click();
+    await button(plan.locator(".review-change"),"Use").click();
+    await button(page,"Compare the saved readings").click();
+    await checkDecisionJumps(page,plan);
+    assert.equal(await button(plan.locator(".review-keep"),"Keep").getAttribute("aria-pressed"),"true");
+  });
+});
 
 test("the installed WordPress editor compares only the saved lead and keeps the writer’s other decision",async t=>{
   await withInstalledEditor(t,async page=>{
