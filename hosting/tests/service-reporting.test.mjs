@@ -60,7 +60,9 @@ test("the notice already gives the closure, and added directions answer where to
   const second=await review(draft,bulletin+"\n\nTurn at the east gate or the underpass.",facts);
   assert.equal(second.reportingDecision.evidence.quote,statement);
   assert.equal(second.reportingDecision.followUp,undefined);
-  assert.equal((await review("The south gate closes on Friday. "+draft,bulletin,facts)).reportingDecision,undefined);
+  const clear=(await review("The south gate closes on Friday. "+draft,bulletin,facts)).reportingDecision;
+  assert.equal(clear.passage.quote,path.quote);
+  assert.match(clear.followUp.question,/direction/);
   assert.equal((await review(draft,bulletin,[timing])).reportingDecision,undefined);
   assert.equal((await review(draft,bulletin,facts,{excerpt:true})).reportingDecision,undefined);
 });

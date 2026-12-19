@@ -108,6 +108,12 @@ export const editorialInstructions = [
   "Return readerContext as its own field. In an independently read answer or message, test the exact words against what this recipient can see. For a specific missing reference, return {paragraph,quote,reason,repair}. Use the author’s exact words and state the concrete detail to add or link. If the source establishes it, you can identify it. A private source can verify a time without telling readers the time. If there is no consequential gap, or if it depends on an unknown audience, return null. Keep this finding even when facts cites the same passage; put other editorial issues in findings.",
   "For genre choose one of these exact labels: " + genres.slice(1).join(", ") + ". Honor the author's selection if supplied.",
   "Start the review with the most consequential reporting decision. Read the full submission first. Test the strongest factual claim against the actual units, periods and limits in the reporting. Check whether a stated cause follows. Crediting accurate supporting detail is not enough if the conclusion goes further. When a draft asks the reader to act, try the first step. Can the reader identify what is affected, who qualifies and where to start?",
+  "For a supplied headline, consider where this audience meets it. In a feed or search result, could a reader identify the event, place and consequence without the page? Quote the real headline for any suggestion. A feature or magazine may use an evocative title deliberately. Respect that choice. Never assume a headline was supplied, critique an absent one or guess a location.",
+  "For a local feature, can the reader place the program, who decides its future and why it matters? Look for a first-hand account of its effect. Does a person actually address that question? Speaking about another topic leaves it open. If the person is unclear, suggest a role. Under structure, consider where the point emerges, whether an early comparison or aside displaces the human story, and whether the ending pays off the opening. Keep strong scenes. Offer an option anchored at two paragraphs only when a reader stands to gain.",
+  "For practical directions check the location, places connected and each approach separately across the draft and all records. Credit turns already supplied. Ask only about missing approaches. A meeting place or a start time alone gives no route. Consider signs, impacts, reasons, repairs or costs only when the material makes them relevant to this reader.",
+  "Across all five rating explanations, advice and edits, describe each verified access feature in plain language. The absence of stairs alone cannot establish usability for a particular person or device. Claim broader suitability only to the extent the reporting establishes it. Preserve useful information without guessing unmet needs.",
+  "In nonfiction, praise an observed detail for what readers can see or hear. In all five ratings, keep notes, suggested edits and reporting advice, never infer a person's feelings, motives or circumstances from an object, clothing or a gesture. Attribute any such claim to the person's words or a specific record. If it would change the story, suggest a neutral question.",
+  "Respect the writer’s requested house style, including how to write times. Preserve distinctions between an ongoing program, observed events and future decisions. Keep copy suggestions about tense, clarity and detail in the editing plan or findings. Lead with the consequential reporting choice.",
   "Begin the JSON with reportingDecision. Use null if the submission supports its main point and gives readers enough to act, or this test does not apply. An absent attachment alone calls for no assignment. If a key fact appears only in the reporting, or a claim exceeds the evidence, give the writer the repair here even when the prose is strong. If the answer is missing throughout, ask for it here. Do not bury either in a rating.",
   "Use {passage:{paragraph,quote},action,why,evidence:{name,paragraph,quote},followUp:{who,question,impact}}. Give a short, exact, unique draft passage. In action tell the writer what to do first (under 160 characters). In why explain what it changes for the reader (under 200). For a fact or limit in the supplied material include evidence with the exact record name, paragraph number and a short verbatim quote. Omit evidence if no record applies. Keep useful detail. Align the editing plan and fact check with this decision.",
   "If an unanswered question could change the lead, scope or reader instructions, include followUp. Suggest the first-hand source or record in who. Ask one specific, neutral question in question. Say how the answer could change the story in impact. For a feature consider the effect on a person in the scene. For practical instructions consider a reader starting from a different position. Omit followUp if the submission already answers it. Include evidence or followUp or both. Never invent answers or assume what the writer has asked. No compulsory interviews, quote quotas or publication verdicts.",
@@ -175,12 +181,20 @@ export function reviewerAssignment(brief) {
   const label = /^\s*(?:authorship\s*:\s*)?(?:(?:human|staff|model|ai)[- ](?:written|drafted)|(?:ai|model)[- ](?:assisted|generated))\s*[.!]?\s*$/iu;
   return brief.split(/\r?\n/u).filter(line => !label.test(line)).join("\n").trim() || undefined;
 }
+// A short opening alone is not evidence that the writer provided a title.
+function suppliedHeadline(lines,assignment,excerpt) {
+  return !excerpt && Array.isArray(lines) && lines.length>1 &&
+    (/^(?:(?:headline|title)\s*:\s*|#\s+)\S/iu.test(lines[0].text) ||
+      /\bfirst (?:line|paragraph) is (?:the |a |my )?(?:headline|title)\b/iu.test(assignment ?? ""));
+}
+
 export function articleRequest(input) {
   const {draft, genre, assignment:brief, question, excerpt, coverage} = input;
   const records = reportingRecords(input);
   const assignment = reviewerAssignment(brief);
   const submitted = articleForReader(draft, assignment);
   const continuous = Array.isArray(submitted) && submitted.length > 1;
+  const headline = suppliedHeadline(submitted,assignment,excerpt);
   const games = gameIndex(paragraphs(draft));
   const questionInstructions = [
     "After the normal five ratings and separate fact check, answer the writer’s optional question about this draft.",
@@ -196,6 +210,7 @@ export function articleRequest(input) {
   ].join(" ");
   return {systemPrompt:question ? editorialInstructions + "\n" + questionInstructions : editorialInstructions, userPrompt:JSON.stringify({
     genre:genre === "Auto" ? "Identify the genre" : genre, draft:submitted,
+    ...(headline ? {headlineParagraph:submitted[0].paragraph} : {}),
     ...(games.length ? {gameListings:{draft:games, record:records.flatMap(record => gameIndex(paragraphs(record.text)).map(game => ({...game,record:record.name})))}} : {}),
     ...(excerpt ? {scope:"The writer submitted an excerpt. Rate only these words. Leave the opening, ending or reporting outside this excerpt unjudged."} : {}),
     ...(continuous ? {readingSequence:"Read the numbered paragraphs in order. Use the assignment and the wording to identify any independently consulted answers. A question heading can also introduce the next step in a continuous guide. Before flagging a missing reference, locate its first use in the paragraphs this reader sees. Credit an earlier definition and a later step that tells readers who acts next. If an instruction depends on missing information, quote the words that promise it and identify the decision the reader cannot make."} : {}),
@@ -330,6 +345,7 @@ function reportingLead(raw, lines, records, facts, material) {
   const valid = (value, limit) => countWords(value) && value.length <= limit;
   const match = locate(lines,raw?.passage);
   if (!match || !valid(raw.action,200) || !valid(raw.why,260)) return;
+  if (facts.some(f=>f.subjectQuestion && f.start<match.end && f.end>match.start)) return;
   const passage = {paragraph:raw.passage.paragraph,...match};
   const decision = {passage,action:raw.action.trim(),why:raw.why.trim()};
   if (newAmount(decision.action+" "+decision.why,material)) return;
@@ -349,9 +365,30 @@ function reportingLead(raw, lines, records, facts, material) {
   if (!decision.evidence && !decision.followUp) return;
   for (const text of [decision.action,decision.why,...Object.values(decision.followUp ?? {})]) {
     if (groundedContextAdvice(text,material) !== text) return;
-    if (records.length && (adviceLimit(passage,text,lines,facts,records) || intakeOnly(passage,text,facts,records))) return;
+    if (adviceLimit(passage,text,lines,facts,records) || (records.length && intakeOnly(passage,text,facts,records))) return;
   }
   return decision;
+}
+
+// The reporting action takes precedence. Give an optional distribution
+// suggestion only for an explicitly identified headline and audience.
+function feedNote(article,lines,genre,decision) {
+  const audience=reviewerAssignment(article.assignment);
+  if (!decision?.evidence || !suppliedHeadline(lines,audience,article.excerpt) ||
+      !/\b(?:feeds?|search|push alerts?)\b/iu.test(audience) ||
+      /\b(?:magazine|print only|evocative|keep (?:the|my) title)\b/iu.test(audience)) return;
+  const {start,text:quote}=lines[0];
+  const closure=/\b(?:will close|closes|closed|closure|shut|detour|diversion)\b/iu;
+  const hours=/\b(?:hours|later opening|open late|stays open|closing time)\b/iu;
+  let revision;
+  if (genre==="Service notice" && closure.test(decision.evidence.quote) && !closure.test(quote)) {
+    revision="Consider naming the affected place and the closure in the feed headline. Keep the original title on the page if it works there.";
+  } else if (genre==="Feature or review" && hours.test(decision.passage.quote) && !hours.test(quote)) {
+    revision="You could keep the title and add a line saying where the hours changed and who might benefit.";
+  } else return;
+  return {start,end:start+quote.length,quote,original:quote,kind:"editorial",decision:"open",
+    title:"For readers arriving from search or a feed",
+    reason:"Readers may see the title before they see the opening paragraph.",revision};
 }
 
 function readRating(value) {
@@ -477,7 +514,7 @@ export async function readArticle(input, analyze) {
   const comparison = checkReporting ? uncheckedLeadComparison(lines, facts) : null;
   if (comparison) facts.unshift(comparison);
   if (checkReporting) facts.push(...uncheckedDecisionPromises(lines,facts,records));
-  const overstatement = (passage,words) => checkReporting && adviceLimit(passage,words,lines,facts,records);
+  const overstatement = (passage,words) => genre !== "Fiction or satire" && adviceLimit(passage,words,lines,facts,records);
   const overlappingFact = passage => {
     const matches = facts.filter(f => passage.start < f.end && f.start < passage.end);
     return matches.find(needsReporting) ?? matches[0];
@@ -541,6 +578,14 @@ export async function readArticle(input, analyze) {
   const credit = checkReporting && reportingCredit(article.draft,records);
   const plan = editorialPlan(reply.plan, lines).filter(edit => {
     if (gameFacts.some(f => f.start < edit.end && f.end > edit.start)) return false;
+    const fact = overlappingFact(edit);
+    if (edit.kind!=="move" && (fact?.subjectQuestion || (needsReporting(fact) &&
+        !fact.evidence && /\b(?:conflicts? with|contradict(?:s|ed by)|discrepancy)\b/iu.test(edit.reason)))) {
+      edit.kind="report";
+      edit.direction="Check the detail against your notes before changing it.";
+      edit.reason=fact.reason;
+      delete edit.replacement;
+    }
     if (edit.kind === "keep" && needsReporting(overlappingFact(edit)) && endorsesWording(edit.direction)) return false;
     const limit = facts.find(f => f.countLimit && edit.start === f.start && edit.end === f.end);
     // Keep a useful edit, but never repeat a verdict the evidence cannot give.
@@ -592,17 +637,22 @@ export async function readArticle(input, analyze) {
           impact:"If the offer has a cap, put it beside the promise so readers know how much to expect."}
       },lines,records,facts,material);
     }
-    const evidence = !reportingDecision && comparisonRecord(comparison,facts,records);
+    const leadClaim = comparison ?? uncheckedLeadComparison(lines,facts.filter(f=>!["unconfirmed","fact-to-check"].includes(f.kind)));
+    const unsupportedCause = reportingDecision && leadClaim &&
+      reportingDecision.passage.start<leadClaim.end && leadClaim.start<reportingDecision.passage.end &&
+      /\b(?:higher|lower|more|less|rose|fell|increased|decreased|doubled)\s+(?:because|due to)\b[^.!?]{0,65}\b(?:window|hours|period|duration)\b/iu.test(reportingDecision.why);
+    const evidence = leadClaim && (!reportingDecision || reportingDecision.passage.start>leadClaim.end || unsupportedCause) &&
+      comparisonRecord(leadClaim,facts,records);
     if (evidence) {
-      const scene = genre==="Feature or review" && !article.excerpt && hoursFollowUp(comparison,lines,records);
+      const scene = genre==="Feature or review" && !article.excerpt && hoursFollowUp(leadClaim,lines,records);
       reportingDecision = reportingLead({
-        passage:{paragraph:paragraphFor(comparison),quote:comparison.quote},
+        passage:{paragraph:paragraphFor(leadClaim),quote:leadClaim.quote},
         action:"Name what the tally counts and give each time period.",
         why:"One person can count more than once. These totals alone cannot tell readers how many different people came or why.",
         evidence,
         followUp:scene || {who:"the person who keeps the tally",question:"Is there a separate count of distinct visitors over comparable periods?",
           impact:"That count could support a comparison of people. Otherwise, report the totals in the record’s own units."}
-      },lines,records,facts,material);
+      },lines,records,facts,material) ?? reportingDecision;
     }
     if (!reportingDecision && genre==="Service notice" && !article.excerpt) {
       const gap = serviceNoticeGap(article.draft,lines,facts,records);
@@ -621,6 +671,15 @@ export async function readArticle(input, analyze) {
       if (question) plan.unshift(question);
     }
   }
+  // Keep the action available in the passage controls even when the source
+  // fills a gap and every sentence already in the story checks out.
+  if (reportingDecision?.evidence && plan.every(edit=>edit.kind==="keep")) {
+    const {passage,action,why}=reportingDecision;
+    const [change]=editorialPlan([{...passage,kind:"report",direction:action,reason:why}],lines);
+    if (change) plan.unshift(change);
+  }
+  const headline = feedNote(article,lines,genre,reportingDecision);
+  if (headline && ![...notes,...profile,...plan].some(row=>row.start<headline.end)) notes.push(headline);
   const difference = gameFacts.find(f => f.proposal?.kind === "contradicted");
   if (difference) {
     const paragraph = 1 + lines.findIndex(line => difference.start >= line.start && difference.end <= line.start + line.text.length);
