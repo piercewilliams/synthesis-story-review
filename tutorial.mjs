@@ -2,6 +2,7 @@ import { readArticle } from "./article-review.mjs";
 import { showArticle } from "./article-view.mjs";
 import { paragraphs } from "./writer-review.mjs";
 import { footbridge } from "./footbridge-reading.mjs";
+import { practiceComparison } from "./practice-comparison.mjs";
 
 const isStory = document.body.dataset.example === "library";
 const start = document.getElementById("practice-start");
@@ -9,6 +10,8 @@ const workspace = document.getElementById("practice-workspace");
 const draft = document.getElementById("practice-draft");
 const result = document.getElementById("practice-result");
 const status = document.getElementById("practice-status");
+const hint = document.getElementById("practice-hint");
+let stopComparison;
 
 function openLinkedMaterial() {
   if (!isStory || workspace.hidden) return;
@@ -29,29 +32,52 @@ function updateStoryLength() {
 }
 
 draft.addEventListener("input", () => {
+  stopComparison?.();
+  if (hint) hint.textContent = "The saved readings cover two specific drafts. Restart practice review to see them again.";
   updateStoryLength();
   result.replaceChildren();
   status.textContent = "Practice draft changed. Restart practice review to restore the original article and its ratings.";
 });
 
+async function savedReading({input,reply}) {
+  return {input,reading:await readArticle(input,()=>JSON.stringify(reply))};
+}
+
+function renderExample(current,{prior,kept=[],onEdit,restore}={}) {
+  draft.value = current.input.draft;
+  current.textarea = draft;
+  current.kept = kept;
+  current.decision = null;
+  updateStoryLength();
+  showArticle(result,structuredClone(current.reading),draft,decision=>{
+    current.kept = decision.keptPassages;
+    if (!decision.decisionOnly) {
+      current.decision = decision.fromPlan ? decision : null;
+      updateStoryLength();
+      status.textContent = decision.restored ? "Original practice draft restored." : "Edit saved to your practice draft.";
+    }
+    onEdit?.();
+  },{
+    expandStructure:isStory, keptPassages:kept, previous:prior?.reading,
+    revision:prior ? {changes:prior.decision.changes,conditions:[],restore:()=>{
+      if (draft.value!==current.input.draft) return false;
+      status.textContent = "Original practice draft restored.";
+      return restore();
+    }} : null
+  });
+}
+
 async function openReview() {
   start.disabled = true;
   try {
-    const example = isStory ? (await import("./library-reading.mjs")).libraryTrial : footbridge;
-    // Each replay recreates the decisions and anchors from the original texts.
-    const reading = await readArticle(example.input, () => JSON.stringify(example.reply));
     const restart = !workspace.hidden;
-    draft.value = example.input.draft;
+    stopComparison?.();
     if (isStory) {
-      const source = document.getElementById("practice-source");
-      source.textContent = example.input.source.text;
-      updateStoryLength();
-    }
-    showArticle(result, reading, draft, decision => {
-      updateStoryLength();
-      if (decision?.decisionOnly) return;
-      status.textContent = decision?.restored ? "Original practice draft restored." : "Edit saved to your practice draft.";
-    }, {expandStructure:isStory});
+      const {original,revision} = (await import("./library-reading.mjs")).libraryPractice();
+      document.getElementById("practice-source").textContent = original.input.source.text;
+      const [before,after] = await Promise.all([savedReading(original),savedReading(revision)]);
+      stopComparison = practiceComparison(result,hint,before,after,renderExample);
+    } else renderExample(await savedReading(footbridge));
     workspace.hidden = false;
     start.textContent = "Restart practice review";
     start.hidden = false;

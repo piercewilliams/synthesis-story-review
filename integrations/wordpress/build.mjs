@@ -1,9 +1,8 @@
 import { mkdir, readFile, writeFile, copyFile, readdir } from "node:fs/promises";
 import { resolve, dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { articleRequest, genres } from "../../article-review.mjs";
-import { libraryTrial } from "../../library-reading.mjs";
-import { readArticle } from "../../article-review.mjs";
+import { articleRequest, genres, readArticle } from "../../article-review.mjs";
+import { libraryPractice } from "../../library-reading.mjs";
 import { serializeReview } from "../../review-contract.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -52,28 +51,14 @@ async function ship(name) {
   await writeFile(join(out,"engine",name),versioned(source));
   for (const [,child] of source.matchAll(/from ["']\.\/([^"']+\.mjs)["']/gu)) await ship(child);
 }
-for (const entry of ["article-view.mjs","review-contract.mjs"]) await ship(entry);
+for (const entry of ["article-view.mjs","review-contract.mjs","practice-comparison.mjs"]) await ship(entry);
 await copyFile(join(repo,"LICENSE"),join(out,"LICENSE"));
 await copyFile(join(repo,"style.css"),join(out,"engine","review.css"));
-const reading=await readArticle(libraryTrial.input,async()=>JSON.stringify(libraryTrial.reply));
-const input={draftId:"library-practice",...libraryTrial.input};
 const reviewer={provider:"example",model:"saved editorial reading"};
-const saved=await serializeReview(input,reading,reviewer);
-// Only the exact suggested lead has a second worked reading. Never grade free-form edits from a fixture.
-const lead=libraryTrial.reply.plan[0];
-const revised={...input,draft:input.draft.replace(lead.quote,lead.replacement)};
-const reply=structuredClone(libraryTrial.reply);
-Object.assign(reply.profile.find(row=>row.id==="clarity"),{
-  quote:lead.replacement,rating:"Strong",points:82,
-  reason:"The new lead names the unit, the two time spans and the repeat visits. Readers can compare entries without mistaking them for people.",
-  nextStep:"Check the board’s plans with the same care. What has it promised to do?"
-});
-reply.plan=reply.plan.slice(1,2);
-delete reply.structure;
-reply.findings=[];
-reply.facts[0]={kind:"supported",paragraph:2,quote:lead.replacement.split(". ")[0]+".",
-  evidence:{paragraph:1,quote:input.source.text.split("\n\n")[0]},
-  reason:"The log gives both counts, their hours and the rule for repeat entries."};
-const second=await readArticle(revised,async()=>JSON.stringify(reply));
-const revision={input:revised,review:await serializeReview(revised,second,reviewer)};
-await writeFile(join(out,"assets","practice.json"),JSON.stringify({input,review:saved,revision}));
+async function saved({input,reply}) {
+  const example={draftId:"library-practice",...input};
+  const reading=await readArticle(example,async()=>JSON.stringify(reply));
+  return {input:example,review:await serializeReview(example,reading,reviewer)};
+}
+const {original,revision}=libraryPractice();
+await writeFile(join(out,"assets","practice.json"),JSON.stringify({...await saved(original),revision:await saved(revision)}));

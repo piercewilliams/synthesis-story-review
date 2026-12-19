@@ -146,6 +146,7 @@
 .story-source textarea { font:1rem/1.65 var(--font-serif); }
 .story-source p { max-width:65ch; white-space:pre-line; }
 .story-reading { max-width: 56rem; }
+.story-reading .reporting-decision h3 { scroll-margin-top: 3.5rem; }
 .lesson-actions { margin:1.7rem 0; }
 .guide-page { color: #20312b; }
 .guide-main {

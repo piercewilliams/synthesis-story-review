@@ -1435,6 +1435,76 @@ test("a reader can open the scoring answer directly and understand the separate 
   assert.doesNotMatch(await levels.innerText(), /the library feature/i);
 });
 
+test("the library practice leads with the gate, compares only the saved lead and returns to the reporter’s other choices",async t=>{
+  const {browser,url}=await openSite(t,{},process.env.STORY_REVIEW_TEST_BROWSER==="webkit" ? webkit : chromium);
+  for(const options of [{viewport:{width:1366,height:900}},devices["iPhone 13"]]){
+    const page=await browser.newPage(options);
+    page.setDefaultTimeout(5000);
+    const requests=[];
+    await page.route("**/*",route=>{
+      const request=route.request();
+      if(request.method()==="GET" && new URL(request.url()).origin===url && !request.url().includes("/api/")) return route.continue();
+      requests.push(request.url());
+      return route.abort();
+    });
+    await page.goto(url+"/article-example.html");
+    const draft=page.locator("#practice-draft"),plan=page.getByRole("region",{name:"Your editing plan"});
+    const action=(root,name)=>root.getByRole("button",{name,exact:true});
+    const reporting=plan.getByRole("region",{name:"Start with the reporting"});
+    const heading=reporting.locator("h3");
+    const keep=action(plan.locator(".review-keep"),"Keep");
+    const use=action(plan.locator(".review-change"),"Use");
+    const compare=action(page,"Compare the saved readings");
+    const selected=()=>draft.evaluate(el=>el.value.slice(el.selectionStart,el.selectionEnd));
+    const lead=libraryTrial.reply.plan[0];
+    await reporting.waitFor();
+    assert.equal(await draft.inputValue(),libraryTrial.input.draft);
+    const questions=reporting.locator(".reporting-follow-up");
+    assert.deepEqual(await questions.locator("h4").allInnerTexts(),["A question for the man at the scanner","Check the count with the branch librarian"]);
+    assert.deepEqual(await questions.locator(".reporting-question").allInnerTexts(),[
+      "What, if anything, did the extra time let you do?",
+      "What records, if any, count distinct visitors over comparable periods before and during the trial?"
+    ]);
+    assert.ok(await questions.evaluateAll(nodes=>nodes.every(node=>node.getClientRects().length && node.scrollWidth<=node.clientWidth+1)));
+    assert.deepEqual(await plan.locator(".component-scores button").evaluateAll(nodes=>
+      nodes.map(node=>Number(node.textContent.match(/(\d+)\/100/)[1]))),[82,84,86,48,94]);
+    assert.ok(await reporting.evaluate(el=>el.nextElementSibling.classList.contains("draft-score-summary")));
+    await action(reporting,"Show this passage").click();
+    assert.equal(await selected(),lead.quote);
+    await keep.click();
+    await use.click();
+    await action(page,"Undo this change").click();
+    assert.ok(await compare.isHidden());
+    assert.equal(await keep.getAttribute("aria-pressed"),"true");
+    await use.click();
+    assert.ok(await compare.evaluate(el=>!!el.closest(".passage-receipt")));
+    await compare.click();
+    assert.match(await reporting.innerText(),/board clerk/);
+    assert.equal(await questions.count(),1);
+    assert.match(await reporting.innerText(),/will consider/);
+    assert.ok(await heading.evaluate(el=>el.matches(":focus") && el.getBoundingClientRect().top>=0 && el.getBoundingClientRect().bottom<=innerHeight));
+    assert.ok(await plan.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    assert.equal(await draft.inputValue(),libraryTrial.input.draft.replace(lead.quote,lead.replacement));
+    assert.equal(await plan.locator(".component-scores button").count(),5);
+    assert.match(await plan.locator(".revision-comparison").innerText(),/Clarity rose/);
+    await action(reporting,"Show this passage").click();
+    assert.match(await selected(),/board will decide/);
+    await action(plan,"Restore earlier wording").click();
+    assert.equal(await draft.inputValue(),libraryTrial.input.draft);
+    assert.equal(await keep.getAttribute("aria-pressed"),"true");
+    assert.match(await reporting.innerText(),/man at the scanner/);
+    await use.click();
+    await draft.fill((await draft.inputValue())+" My own ending.");
+    assert.ok(await compare.isHidden() && await plan.isHidden());
+    await action(page,"Restart practice review").click();
+    await reporting.waitFor();
+    assert.equal(await draft.inputValue(),libraryTrial.input.draft);
+    assert.ok(await compare.isHidden());
+    assert.deepEqual(requests,[]);
+    await page.close();
+  }
+});
+
 test("a story or reporting record linked directly opens the matching readable material", async t => {
   const {browser,url}=await openSite(t);
   const page=await browser.newPage();

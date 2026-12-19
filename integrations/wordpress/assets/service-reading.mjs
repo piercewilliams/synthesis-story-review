@@ -46,7 +46,14 @@ export async function serviceReading(raw, result) {
   if (result.structure && !result.structure.passages?.every(atDraft)) invalid();
   const answer=result.writerAnswer;
   const decision=result.reportingDecision;
-  if (decision && (!atDraft(decision.passage) || (decision.evidence && !evidence(decision.evidence)))) invalid();
+  if (decision) {
+    if (!atDraft(decision.passage) || (decision.evidence && !evidence(decision.evidence))) invalid();
+    if (decision.recordCheck && !(decision.evidence && decision.followUp)) invalid();
+    for (const prompt of [decision.followUp,decision.recordCheck]) {
+      if (prompt==null) continue;
+      if (![prompt.who,prompt.question,prompt.impact].every(value=>typeof value==="string" && value.trim())) invalid();
+    }
+  }
   if (answer?.passage && !atDraft(answer.passage)) invalid();
   if (answer?.evidence && !evidence(answer.evidence)) invalid();
   const profile=result.profile.map(row=>({...row,relatedFact:facts.find(f=>row.start<f.end && row.end>f.start && f.kind!=="viewpoint")}));

@@ -1,6 +1,7 @@
 import {articleRequest,genres,readArticle} from "../engine/article-review.mjs";
 import {reviewEngineVersion,reviewInput,rubricVersion} from "../engine/review-contract.mjs";
 import {copyControl,showArticle} from "../engine/article-view.mjs";
+import {earlierKeeps,practiceComparison} from "../engine/practice-comparison.mjs";
 import {reporterFeedback} from "../engine/writer-view.mjs";
 import {changedReviewConditions} from "../engine/article-edits.mjs";
 import {blockSnapshot,editorBridge} from "./blocks.mjs";
@@ -170,15 +171,6 @@ function showReading(host,current,{prior,restore,reread,onEdit,kept=[],storyCopy
   return current;
 }
 
-// A kept quote can move when a preceding paragraph changes length. Restore it
-// only at an unambiguous location, never at the old offset in a different draft.
-function earlierKeeps(prior) {
-  const draft=prior.input.draft;
-  return prior.kept.flatMap(({quote})=>{
-    const start=draft.indexOf(quote);
-    return start<0 || start!==draft.lastIndexOf(quote) ? [] : [{quote,start,end:start+quote.length}];
-  });
-}
 async function practice(host) {
   host.replaceChildren();
   let original,revised;
@@ -202,40 +194,9 @@ async function practice(host) {
   records.append(node("p",original.input.source.text,"source-text"));
   host.append(records);
   const hint=node("p",null,"practice-hint");
-  const compare=button("Compare the saved readings",()=>{
-    if (!matches()) {update();return;}
-    showReading(result,revised,{prior:original,kept:original.kept,restore:prior=>{
-      start(earlierKeeps(prior));
-      hint.focus();
-      return true;
-    }});
-    hint.textContent="This second example scores the revised lead in the full story. Check what the board notice still leaves open.";
-    compare.hidden=true;
-    result.querySelector(".revision-comparison").scrollIntoView({block:"start"});
-    hint.focus({preventScroll:true});
-  },true);
-  hint.tabIndex=-1;
-  const result=node("div"); host.append(hint,compare,result);
-  const matches=()=>original.decision?.revised===revised.input.draft && original.textarea.value===revised.input.draft;
-  function update() {
-    compare.hidden=!matches();
-    hint.textContent=!compare.hidden ? "The lead now matches the second example. Compare the passages and their ratings." :
-      original.textarea.value===original.input.draft ? "Select Use under What to change. Then compare two saved readings without a model account." :
-      "Your own revision stays here. The second saved reading covers only the suggested lead with the rest of the story unchanged.";
-    // The shared renderer creates the edit receipt just after the decision.
-    // Keep the next step within reach even when the reporter is on a phone.
-    queueMicrotask(()=>{
-      const receipt=result.querySelector(".passage-receipt");
-      if (!compare.hidden && receipt) receipt.append(compare);
-      else hint.after(compare);
-    });
-  }
-  function start(kept=[]) {
-    showReading(result,original,{onEdit:update,kept});
-    original.textarea.addEventListener("input",update);
-    update();
-  }
-  start();
+  const result=node("div");
+  host.append(hint,result);
+  practiceComparison(result,hint,original,revised,(current,options)=>showReading(result,current,options));
   host.append(node("p","These are worked examples. Your choices last while this page is open.","subtle"));
   about(host);
 }

@@ -7,7 +7,7 @@ function reportSections(review) {
   const sections = [];
   const add = (tag, text) => { if (text) sections.push({tag, text}); };
   if (review.reportingDecision) {
-    const {passage,action,why,evidence,followUp} = review.reportingDecision;
+    const {passage,action,why,evidence,followUp,recordCheck} = review.reportingDecision;
     add("h3","Start with the reporting");
     add("h4",action);
     add("p",why);
@@ -17,10 +17,11 @@ function reportSections(review) {
       add("p",evidence.name + " · paragraph " + evidence.paragraph);
       add("blockquote",evidence.quote);
     }
-    if (followUp) {
-      add("h4","A question for " + followUp.who);
-      add("p",followUp.question);
-      add("p",followUp.impact);
+    for (const prompt of [followUp,recordCheck]) {
+      if (!prompt) continue;
+      add("h4",(prompt===recordCheck ? "Check the count with " : "A question for ") + prompt.who);
+      add("p",prompt.question);
+      add("p",prompt.impact);
     }
   }
   add("h3", "Writing quality");

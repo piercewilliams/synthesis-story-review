@@ -7,6 +7,9 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {fileURLToPath,pathToFileURL} from "node:url";
 import {passageToKeep} from "../../../article-view.mjs";
+import {footbridge} from "../../../footbridge-reading.mjs";
+import {readArticle} from "../../../article-review.mjs";
+import {serializeReview} from "../../../review-contract.mjs";
 import {blockSnapshot,editorBridge} from "../assets/blocks.mjs";
 
 const run=promisify(execFile);
@@ -114,6 +117,42 @@ test("the packaged PHP request matches the standalone reading order and reportin
   await run(process.env.PHP_BINARY || "php",[fileURLToPath(new URL("check-requests.php",import.meta.url)),target,fixtures]);
 });
 
+test("both WordPress review routes can keep a verified detail in a mixed service notice",async()=>{
+  const instructions=JSON.parse(await readFile(join(target,"includes","instructions.json"),"utf8"));
+  for (const prompt of [instructions.standard,instructions.question]) {
+    assert.match(prompt,/service notice[^.]+kind keep/i);
+  }
+  const quote="It's step-free.";
+  const detail={paragraph:1,quote,kind:"keep",direction:"Keep the detail about steps.",
+    reason:"A walker looking for a route without steps can spot it here."};
+  const profile=footbridge.reply.profile.map(row=>({...row,rating:"Mixed",points:65,
+    reason:"The crossing is unnamed.",nextStep:"Name the footbridge."}));
+  async function choice(plan,kind) {
+    const input={draftId:"crossing",...structuredClone(footbridge.input)};
+    const facts=structuredClone(footbridge.reply.facts);
+    const steps=facts.find(f=>f.quote===quote);
+    steps.kind=kind;
+    if (kind==="contradicted") {
+      const caution="The signed route along Dock Street includes two steps.";
+      input.source.text=input.source.text.replace(steps.evidence.quote,caution);
+      steps.evidence.quote=caution;
+      steps.reason="The bulletin describes two steps.";
+    }
+    const reply={...footbridge.reply,profile,plan,facts};
+    const local=await readArticle(input,async()=>JSON.stringify(reply));
+    const service=await read(input,await serializeReview(input,local,{provider:"fixture",model:"notice"}));
+    for (const reading of [local,service]) {
+      assert.deepEqual(reading.profile.map(row=>row.points),profile.map(row=>row.points));
+      const changes=reading.plan.filter(edit=>edit.kind!=="keep");
+      const suggestion=passageToKeep(reading.profile,reading.plan,reading.facts,changes);
+      assert.equal(suggestion?.quote,plan.length && kind==="supported" ? quote : undefined);
+    }
+  }
+  await choice([detail],"supported");
+  await choice([],"supported");
+  await choice([detail],"contradicted");
+});
+
 test("the packaged practice reading opens through the private-service result contract",async()=>{
   const original=await read(saved.input,saved.review);
   assert.deepEqual(original.profile.map(row=>row.points),[82,84,86,48,94]);
@@ -159,6 +198,38 @@ test("the practice comparison covers exactly the suggested lead and keeps the bo
   assert.ok(after.facts.some(item=>item.kind==="source-match" && item.paragraph===2 && item.evidence.quote.includes("12 entries")));
   assert.ok(after.facts.some(item=>item.quote.includes("decide") && item.evidence.quote.includes("consider")));
   await assert.rejects(read(saved.input,review));
+});
+
+test("each saved reading anchors the next reporting question to its own claim and record",async()=>{
+  const original=await read(saved.input,saved.review);
+  const revised=await read(saved.revision.input,saved.revision.review);
+  assert.equal(original.reportingDecision?.passage.quote,saved.review.editing.suggestions[0].quote);
+  assert.match(original.reportingDecision.evidence.quote,/return by the same visitor/);
+  assert.equal(original.reportingDecision.followUp.who,"the man at the scanner");
+  assert.equal(original.reportingDecision.followUp.question,"What, if anything, did the extra time let you do?");
+  assert.equal(original.reportingDecision.recordCheck?.who,"the branch librarian");
+  assert.equal(original.reportingDecision.recordCheck.question,"What records, if any, count distinct visitors over comparable periods before and during the trial?");
+  assert.equal(revised.reportingDecision.recordCheck,undefined);
+  assert.match(revised.reportingDecision?.passage.quote,/board will decide/);
+  assert.match(revised.reportingDecision.evidence.quote,/board will consider/);
+  assert.match(revised.reportingDecision.followUp.question,/agenda/);
+  assert.deepEqual(revised.profile.map(row=>row.points),[82,84,86,82,94]);
+  const pair=structuredClone(saved.review);
+  const check={who:"the desk clerk",question:"Are there comparable headcounts?",impact:"A second record could support a comparison."};
+  pair.reportingDecision.recordCheck=check;
+  assert.deepEqual((await read(saved.input,pair)).reportingDecision.recordCheck,check);
+  pair.reportingDecision.recordCheck={...check,question:""};
+  await assert.rejects(read(saved.input,pair));
+  pair.reportingDecision.recordCheck=check;
+  delete pair.reportingDecision.followUp;
+  await assert.rejects(read(saved.input,pair));
+  for(const {input,review} of [saved,saved.revision]){
+    for(const field of ["passage","evidence"]){
+      const broken=structuredClone(review);
+      broken.reportingDecision[field].start++;
+      await assert.rejects(read(input,broken),/different words/);
+    }
+  }
 });
 
 test("an upgraded site requests this release of the entire editor module tree",async()=>{

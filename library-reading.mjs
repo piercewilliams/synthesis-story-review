@@ -73,3 +73,49 @@ export const libraryTrial = {
     ],
   },
 };
+
+// Both practice editors compare the same two saved readings. Keep the original
+// trial independent so it can still be replayed without these teaching notes.
+export function libraryPractice() {
+  const original=structuredClone(libraryTrial);
+  const {input,reply}=original;
+  const lead=reply.plan[0];
+  reply.reportingDecision={
+    passage:{paragraph:2,quote:lead.quote},
+    action:"Give the gate counts and the hours they cover.",
+    why:"The gate logged 12 entries in one hour and 24 in three. A person who came back counted twice. The log can’t tell us how many different people came.",
+    evidence:{name:input.source.name,paragraph:1,quote:"The gate counts each inward crossing, including a return by the same visitor."},
+    followUp:{
+      who:"the branch librarian",
+      question:"What records, if any, count distinct visitors over comparable periods before and during the trial?",
+      impact:"Those records could support a comparison of visitors. If there are none, report entries and the hours the gate counted them."
+    }
+  };
+
+  const revision=structuredClone(original);
+  revision.input.draft=input.draft.replace(lead.quote,lead.replacement);
+  const second=revision.reply;
+  second.reportingDecision={
+    passage:{paragraph:2,quote:"At the end of the trial the board will decide whether to pay for a second evening every week."},
+    action:"Check whether the board has scheduled a vote.",
+    why:"The board approved staffing for all six Thursdays. The notice says it will consider another evening and leaves the timing of a decision open.",
+    evidence:{name:input.source.name,paragraph:2,quote:"At the end of the trial the board will consider whether to fund a second evening each week."},
+    followUp:{
+      who:"the board clerk",
+      question:"What action is on the agenda when the trial ends?",
+      impact:"If a vote is scheduled, give the date and cite the agenda. If the board plans only a discussion, say it will consider a second evening."
+    }
+  };
+  Object.assign(second.profile.find(row=>row.id==="clarity"),{
+    quote:lead.replacement,rating:"Strong",points:82,
+    reason:"The new lead names the unit, the two time spans and the repeat visits. Readers can compare entries without mistaking them for people.",
+    nextStep:"Check the board’s plans with the same care. What has it promised to do?"
+  });
+  second.plan=second.plan.slice(1,2);
+  delete second.structure;
+  second.findings=[];
+  second.facts[0]={kind:"supported",paragraph:2,quote:lead.replacement.split(". ")[0]+".",
+    evidence:{paragraph:1,quote:input.source.text.split("\n\n")[0]},
+    reason:"The log gives both counts, their hours and the rule for repeat entries."};
+  return {original,revision};
+}

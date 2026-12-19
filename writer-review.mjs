@@ -584,6 +584,27 @@ export function hoursFollowUp(comparison, lines, records) {
     impact:observe+"If the hours made a difference, you could open with that experience and keep the closing scene."};
 }
 
+const headcountQuestion = new RegExp("\\b(?:(?:distinct|individual|different|unique|unduplicated|how many) "+
+  personUnits+"|head ?counts?|(?:people|visitor|entry|admission) counts?|(?:identify|track|count) repeat "+personUnits+")\\b","iu");
+
+// A sound correction to a tally does not answer what a change meant for
+// someone in the story. Only supplement the same, sourced opening comparison.
+export function interviewAfterCount(decision, lines, records) {
+  if (!decision?.evidence || decision.passage.paragraph>3) return;
+  const line=lines[decision.passage.paragraph-1];
+  const claim=line && uncheckedLeadComparison([line],[]);
+  if (!claim || !overlaps(claim,decision.passage) || !peopleComparison.test(claim.quote)) return;
+  const record=citationRecord(records,decision.evidence);
+  const paragraph=record && paragraphs(record.text)[decision.evidence.paragraph-1];
+  if (!paragraph || !repeatWarning.test(paragraph.text) || records.some(r=>headcount.test(r.text))) return;
+  if (!entryCount.test(decision.evidence.quote) && !repeatWarning.test(decision.evidence.quote)) return;
+  // Leave a first-hand question or a different reporting priority alone.
+  // A request for a separate headcount remains a useful record check.
+  const asked=decision.followUp?.question;
+  if (asked && !headcountQuestion.test(asked)) return;
+  return hoursFollowUp(claim,lines,records);
+}
+
 const bothApproaches = "Where does someone coming from each direction join the alternate route?";
 // A clock time or meeting place gives no directions. Count distinct
 // approaches across the submitted draft and records, not the number of
