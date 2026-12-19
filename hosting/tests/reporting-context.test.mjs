@@ -109,6 +109,64 @@ test("one supplied turn cannot settle the other in a full service review",async(
   assert.equal((await run(south+" "+north)).reportingDecision,undefined);
 });
 
+function detourReview({extra="",combined=true,withLead=true,followUp,start=time,excerpt=false}={}) {
+  const title="Monday by the river";
+  const passage={paragraph:1,quote:title};
+  const evidence={name:"Roads",paragraph:1,quote:closure};
+  const lead={passage,action:"Add that the Pine Street walkway closes.",why:"Identify the affected crossing.",
+    evidence,followUp};
+  const body=start+", "+route;
+  const citations=combined?[[body,evidence]]:[[start,evidence],[route,{name:"Roads",paragraph:2,quote:diversion}]];
+  const reply={...footbridge.reply,reportingDecision:withLead?lead:null,structure:null,findings:[],
+    profile:footbridge.reply.profile.map(row=>({...row,quote:body,paragraph:2})),
+    facts:citations.map(([quote,evidence])=>({paragraph:2,quote,evidence,kind:"supported",reason:"See the notice."})),
+    plan:[{kind:"report",...passage,direction:"Establish the cause of the closure (e.g., paving).",reason:"Explain why."},
+      {kind:"keep",paragraph:2,quote:route,direction:"Keep the route."}]};
+  return readArticle({draft:title+"\n\n"+body,genre:"Service notice",assignment:"The first line is the headline.",
+    source:notes([closure,diversion,extra].join("\n\n"),"Roads"),excerpt},async()=>JSON.stringify(reply));
+}
+
+test("a sourced opening still needs the missing approaches, with separate or combined citations",async()=>{
+  for(const combined of [false,true]) {
+    const result=await detourReview({combined});
+    const {reportingDecision:lead,plan}=result;
+    assert.equal(lead.passage.paragraph,1);
+    assert.equal(lead.action,"Add that the Pine Street walkway closes.");
+    assert.match(lead.followUp?.who ?? "",/public works/i);
+    assert.match(lead.followUp.question,/each direction/);
+    assert.equal(plan[0].direction,lead.action);
+    assert.equal(plan[0].quote,lead.passage.quote);
+    assert.equal(plan[1].kind,"keep");
+    assert.doesNotMatch(JSON.stringify(result),/paving|cause of the closure/);
+    if(combined) assert.ok(result.facts.every(f=>f.independentClaim && f.sourceMatch==="pending" && !f.proposal));
+    const one=await detourReview({combined,extra:south});
+    assert.match(one.reportingDecision.followUp.question,/north/);
+    assert.doesNotMatch(one.reportingDecision.followUp.question,/south/);
+    const both=await detourReview({combined,extra:north+" "+south});
+    assert.equal(both.reportingDecision.followUp,undefined);
+    assert.equal(both.plan[0].direction,lead.action);
+  }
+});
+
+test("the editor can locate a combined citation without a model lead but cannot endorse a different time",async()=>{
+  const recovered=await detourReview({withLead:false});
+  assert.equal(recovered.reportingDecision?.evidence.quote,closure);
+  assert.match(recovered.reportingDecision.followUp.question,/each direction/);
+  assert.doesNotMatch(JSON.stringify(recovered),/paving/);
+  assert.equal((await detourReview({withLead:false,start:"From 4 a.m. until noon"})).reportingDecision,undefined);
+  assert.equal((await detourReview({excerpt:true})).reportingDecision.followUp,undefined);
+});
+
+test("a relevant question survives until the reporting answers all or part of it",async()=>{
+  const followUp={who:"The roads office",question:"Where do walkers join the route from each direction?",
+    impact:"Give walkers both turns when they differ."};
+  assert.deepEqual((await detourReview({followUp})).reportingDecision.followUp,followUp);
+  assert.match((await detourReview({followUp,extra:north})).reportingDecision.followUp.question,/south/);
+  assert.equal((await detourReview({followUp,extra:north+" "+south})).reportingDecision.followUp,undefined);
+  const separate={...followUp,question:"When will the lift reopen?"};
+  assert.deepEqual((await detourReview({followUp:separate,extra:north+" "+south})).reportingDecision.followUp,separate);
+});
+
 test("a comparison already flagged in the fact check can matter more than a later detail", async()=>{
   const subject="Lee Wood, a rider, wheeled a bicycle toward the attendant.";
   const claim="The longer hours brought twice as many passengers.";
@@ -332,4 +390,34 @@ test("credit a reported observation without attributing feelings to the person",
   assert.equal((await read(detail,reason,"Fiction or satire")).profile[0].reason,reason);
   const implied="The gesture makes clear that she felt desperate.";
   assert.doesNotMatch((await read(detail,implied)).profile[0].reason,/desperate/);
+});
+
+test("clothing can make a scene vivid without establishing someone's background or occupation",async()=>{
+  const detail="A passenger in a torn jacket folded the transfer.";
+  const advice="Keep the torn jacket as it signals the passenger’s background without needing a biography.";
+  const reason="The jacket makes the scene vivid. It reveals the passenger's occupation.";
+  const run=(quote,why,nextStep,genre="Feature or review")=>{
+    const anchor={quote,paragraph:1};
+    return readArticle({draft:quote,genre},async()=>JSON.stringify({...footbridge.reply,
+      structure:null,findings:[],facts:[],plan:[{...anchor,kind:"keep",direction:"Keep this image.",reason:why}],
+      profile:footbridge.reply.profile.map(row=>({...row,...anchor,reason:why,nextStep}))}));
+  };
+  const result=await run(detail,reason,advice);
+  for (const row of result.profile) {
+    assert.equal(row.quote,detail);
+    assert.match(row.reason,/makes the scene vivid/);
+    assert.doesNotMatch(row.reason,/reveals/);
+    assert.match(row.nextStep,/keep/i);
+    assert.doesNotMatch(row.nextStep,/signals|biography/);
+  }
+  assert.equal(result.plan[0].kind,"keep");
+  assert.doesNotMatch(result.plan[0].reason,/reveals/);
+  const neutral="Ask the passenger about their background if it matters.";
+  assert.equal((await run(detail,reason,neutral)).profile[0].nextStep,neutral);
+  assert.equal((await run(detail,reason,advice,"Fiction or satire")).profile[0].nextStep,advice);
+  const reported="The passenger described her occupation and background during the interview.";
+  const credit="The interview establishes the passenger’s background.";
+  assert.equal((await run(reported,credit,neutral)).profile[0].reason,credit);
+  const scene="The jacket stands out against the dark background.";
+  assert.equal((await run(detail,scene,neutral)).profile[0].reason,scene);
 });

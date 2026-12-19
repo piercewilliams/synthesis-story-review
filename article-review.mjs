@@ -110,9 +110,9 @@ export const editorialInstructions = [
   "Start the review with the most consequential reporting decision. Read the full submission first. Test the strongest factual claim against the actual units, periods and limits in the reporting. Check whether a stated cause follows. Crediting accurate supporting detail is not enough if the conclusion goes further. When a draft asks the reader to act, try the first step. Can the reader identify what is affected, who qualifies and where to start?",
   "For a supplied headline, consider where this audience meets it. In a feed or search result, could a reader identify the event, place and consequence without the page? Quote the real headline for any suggestion. A feature or magazine may use an evocative title deliberately. Respect that choice. Never assume a headline was supplied, critique an absent one or guess a location.",
   "For a local feature, can the reader place the program, who decides its future and why it matters? Look for a first-hand account of its effect. Does a person actually address that question? Speaking about another topic leaves it open. If the person is unclear, suggest a role. Under structure, consider where the point emerges, whether an early comparison or aside displaces the human story, and whether the ending pays off the opening. Keep strong scenes. Offer an option anchored at two paragraphs only when a reader stands to gain.",
-  "For practical directions check the location, places connected and each approach separately across the draft and all records. Credit turns already supplied. Ask only about missing approaches. A meeting place or a start time alone gives no route. Consider signs, impacts, reasons, repairs or costs only when the material makes them relevant to this reader.",
+  "For practical directions check the location, places connected and each approach separately across the draft and all records. Credit turns already supplied. Ask only about missing approaches, even when the opening correction is already clear. A meeting place or a start time alone gives no route. Put the supported correction first in the editing plan. Never suggest a possible cause as an example when the record gives none.",
   "Across all five rating explanations, advice and edits, describe each verified access feature in plain language. The absence of stairs alone cannot establish usability for a particular person or device. Claim broader suitability only to the extent the reporting establishes it. Preserve useful information without guessing unmet needs.",
-  "In nonfiction, praise an observed detail for what readers can see or hear. In all five ratings, keep notes, suggested edits and reporting advice, never infer a person's feelings, motives or circumstances from an object, clothing or a gesture. Attribute any such claim to the person's words or a specific record. If it would change the story, suggest a neutral question.",
+  "In nonfiction, praise an observed detail for what readers can see or hear. In all five ratings, keep notes, suggested edits and reporting advice, never infer a person's feelings, motives, background or occupation from an object, clothing or a gesture. Attribute any such claim to the person's words or a specific record. If it would change the story, suggest a neutral question.",
   "Treat an interview summary as an attributed paraphrase. Use quotation marks only for verified verbatim words. Carry counting limits through each rating and edit. A larger tally over a longer period cannot by itself establish a larger crowd or the effect of a program.",
   "Respect the writer’s requested house style, including how to write times. Preserve distinctions between an ongoing program, observed events and future decisions. Keep copy suggestions about tense, clarity and detail in the editing plan or findings. Lead with the consequential reporting choice.",
   "Begin the JSON with reportingDecision. Use null if the submission supports its main point and gives readers enough to act, or this test does not apply. An absent attachment alone calls for no assignment. If a key fact appears only in the reporting, or a claim exceeds the evidence, give the writer the repair here even when the prose is strong. If the answer is missing throughout, ask for it here. Do not bury either in a rating.",
@@ -383,6 +383,22 @@ function reportingLead(raw, lines, records, facts, material) {
   return decision;
 }
 
+// A verified correction belongs in the first change as well as the headline
+// advice. Do not let a speculative example become a suggested explanation.
+function prioritizeNotice(plan,decision,lines,material) {
+  const {passage,action,why}=decision;
+  const [change]=editorialPlan([{...passage,kind:"report",direction:action,reason:why}],lines);
+  if (!change) return;
+  for (let i=plan.length-1;i>=0;i--) {
+    const item=plan[i];
+    if (item.kind!=="report") continue;
+    const sample=/\b(?:reason|cause)\b[^()]{0,110}\(\s*(?:e\.g\.|for example|for instance),?\s*([^()]+)\)/iu.exec(item.direction);
+    const unsupported=sample && !material.some(text=>text.includes(comparable(sample[1]).toLowerCase()));
+    if (unsupported || (item.start===passage.start && item.end===passage.end)) plan.splice(i,1);
+  }
+  plan.unshift(change);
+}
+
 // The reporting action takes precedence. Give an optional distribution
 // suggestion only for an explicitly identified headline and audience.
 function feedNote(article,lines,genre,decision) {
@@ -632,13 +648,6 @@ export async function readArticle(input, analyze) {
     }
     return true;
   });
-  // A plan can name the actual reporting needed for the same words a craft
-  // note flagged. Show that question when the reporter opens the passage.
-  for (const edit of plan.filter(item => item.kind === "report")) {
-    const note = notes.find(note => !note.category && note.reason !== ballotLimits &&
-      note.start === edit.start && note.end === edit.end);
-    if (note) note.revision = groundedContextAdvice(edit.direction, material) ?? note.revision;
-  }
   let reportingDecision = reportingLead(reply.reportingDecision,lines,records,facts,material);
   if (checkReporting) {
     const opening = lines.slice(0,3);
@@ -669,9 +678,13 @@ export async function readArticle(input, analyze) {
           impact:"That count could support a comparison of people. Otherwise, report the totals in the record’s own units."}
       },lines,records,facts,material) ?? reportingDecision;
     }
-    if (!reportingDecision && genre==="Service notice" && !article.excerpt) {
-      const gap = serviceNoticeGap(article.draft,lines,facts,records);
-      if (gap) reportingDecision = reportingLead(gap,lines,records,facts,material);
+    if (genre==="Service notice" && !article.excerpt) {
+      const gap = serviceNoticeGap(article.draft,lines,facts,records,reportingDecision);
+      const notice = gap && reportingLead(gap,lines,records,facts,material);
+      if (notice) {
+        reportingDecision=notice;
+        prioritizeNotice(plan,notice,lines,material);
+      }
     }
     const concern = facts.find(f => needsReporting(f) && paragraphFor(f));
     if (concern && !plan.some(item => item.kind !== "keep" && item.start < concern.end && item.end > concern.start)) {
@@ -692,6 +705,13 @@ export async function readArticle(input, analyze) {
     const {passage,action,why}=reportingDecision;
     const [change]=editorialPlan([{...passage,kind:"report",direction:action,reason:why}],lines);
     if (change) plan.unshift(change);
+  }
+  // Use the final plan here so a discarded suggestion cannot reappear when
+  // the reporter opens an editorial note on the same passage.
+  for (const edit of plan.filter(item => item.kind === "report")) {
+    const note = notes.find(note => !note.category && note.reason !== ballotLimits &&
+      note.start === edit.start && note.end === edit.end);
+    if (note) note.revision = groundedContextAdvice(edit.direction, material) ?? note.revision;
   }
   const headline = feedNote(article,lines,genre,reportingDecision);
   if (headline && ![...notes,...profile,...plan].some(row=>row.start<headline.end)) notes.push(headline);

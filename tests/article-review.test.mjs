@@ -22,10 +22,10 @@ test("a reporting decision distinguishes what the notice settles from what a wal
     impact:"If the signs start before the bridge, tell walkers where to turn."};
   const decision = {passage,evidence,action:"Put the Tuesday footbridge closure and hours first.",
     why:"People need to know which crossing they cannot use.",followUp};
-  const run = reportingDecision => readArticle(input, async request=>{
+  const run = (reportingDecision,facts=footbridge.reply.facts) => readArticle(input, async request=>{
     assert.match(request.systemPrompt,/reportingDecision/);
     assert.ok(!request.userPrompt.includes(followUp.question));
-    return JSON.stringify({...footbridge.reply,reportingDecision});
+    return JSON.stringify({...footbridge.reply,facts,reportingDecision});
   });
   const reading = await run(decision);
   assert.equal(reading.profile.length,5);
@@ -36,12 +36,15 @@ test("a reporting decision distinguishes what the notice settles from what a wal
   assert.deepEqual(result.reportingDecision,reading.reportingDecision);
   assert.equal(retainReporting(input,result).review.reportingDecision,undefined);
   assert.deepEqual(retainReporting(input,result,{mode:"excerpts",excerpts:[evidence]}).review.reportingDecision,result.reportingDecision);
-  const settled = await run({...decision,followUp:null});
-  assert.equal(settled.reportingDecision.followUp,undefined);
+  const omitted = await run({...decision,followUp:null});
+  assert.match(omitted.reportingDecision.followUp.question,/each direction/);
+  // Without an independent pair of citations there is no fallback to repair a bad lead.
+  const noRoute = await run({...decision,followUp:null},[]);
+  assert.equal(noRoute.reportingDecision.followUp,undefined);
   for (const bad of [null,{...decision,evidence:{...evidence,quote:"A new road opens."}},
     {...decision,passage:{...passage,paragraph:7}}, {...decision,followUp:{...followUp,who:""}},
     {...decision,evidence:null,followUp:null}, {...decision,evidence:{...evidence,name:"A different notice"}}]) {
-    assert.equal((await run(bad)).reportingDecision,undefined);
+    assert.equal((await run(bad,[])).reportingDecision,undefined);
   }
 });
 

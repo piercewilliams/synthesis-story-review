@@ -584,6 +584,7 @@ export function hoursFollowUp(comparison, lines, records) {
     impact:observe+"If the hours made a difference, you could open with that experience and keep the closing scene."};
 }
 
+const bothApproaches = "Where does someone coming from each direction join the alternate route?";
 // A clock time or meeting place gives no directions. Count distinct
 // approaches across the submitted draft and records, not the number of
 // sentences that happen to mention a turn.
@@ -608,15 +609,24 @@ function openApproach(texts) {
     const [known]=sides;
     return "Where do walkers coming from the "+opposite[known]+" join the diversion?";
   }
-  return turn ? "Where do walkers coming from the other side join the diversion?" :
-    "Where does someone coming from each direction join the alternate route?";
+  return turn ? "Where do walkers coming from the other side join the diversion?" : bothApproaches;
+}
+
+// A combined time and route may have been split into two pending source
+// comparisons. Use a matching window to locate the notice, never to mark
+// either passage as confirmed on the reporter's behalf.
+function sameWindow(claim,notice) {
+  const times=text=>Array.from(text.matchAll(new RegExp(clockTime,"giu")),m=>m[0].toLowerCase().replace(/[\s.]/gu,""));
+  const cited=times(claim), actual=times(notice);
+  return cited.length===2 && actual.length===2 && cited.every((time,i)=>time===actual[i]);
 }
 
 // Keep the sourced closure independent from a gap in the directions.
-export function serviceNoticeGap(draft, lines, facts, records) {
+export function serviceNoticeGap(draft, lines, facts, records, lead) {
   const stated = /\b(?:clos(?:e[ds]?|ing|ure)|shut|blocked|unavailable|out of service|off limits|can(?:no|’|')t use|impassable)\b/iu.test(draft);
   const diversion = /\b(?:detour|diversion|(?:alternate|alternative|signed|replacement) route)\b/iu;
-  const anchored = facts.filter(f=>f.proposal?.kind==="supported" && f.evidence);
+  const anchored = facts.filter(f=>f.evidence && (f.proposal?.kind==="supported" ||
+    (f.independentClaim && f.kind==="source-match" && f.sourceMatch==="pending")));
   const routes = anchored.filter(f=>diversion.test(f.quote) && diversion.test(f.evidence.quote));
   if (routes.length !== 1) return;
   const route = routes[0];
@@ -631,12 +641,21 @@ export function serviceNoticeGap(draft, lines, facts, records) {
   const timing = anchored.find(f=>f!==route && f.evidence.name===record.name && f.evidence.paragraph===paragraph &&
     clockTime.test(f.quote) && clockTime.test(f.evidence.quote));
   if (!timing || timing.start > route.start || route.start-timing.end > 100) return;
+  if ((timing.independentClaim || route.independentClaim) && !sameWindow(timing.quote,text)) return;
   const index = lines.findIndex(line=>line.start<=timing.start && line.start+line.text.length>=route.end);
   if (index<0 || index>2) return;
   const question = openApproach([draft,...records.map(r=>r.text)]);
-  if (stated && !question) return;
+  if (lead) {
+    // Only supplement a lead about this closure. Keep the model's more
+    // specific question until a reader can already locate one or both turns.
+    if (lead.evidence?.name!==record.name || lead.evidence.paragraph!==paragraph ||
+        !/\b(?:clos(?:e[ds]?|ing|ure)|shut|blocked|unavailable)\b/iu.test(lead.action)) return;
+    const asked=lead.followUp?.question;
+    if (asked && (question===bothApproaches ||
+      !/\b(?:approach(?:es)?|directions?|turns?|sides?|join|enter|detour|diversion)\b/iu.test(asked))) return lead;
+  } else if (stated && !question) return;
   const publicWay = /\b(?:footbridge|bridge|road|street|walkway|sidewalk|cycleway|crossing|pavement)\b/iu.test(text);
-  const decision = stated ? {
+  const decision = lead ? {...lead} : stated ? {
     passage:{paragraph:index+1,quote:route.quote},
     action:"Keep the closure and timing. Check where walkers join the diversion.",
     why:"A reader approaching from the other side may need a different turn.",
@@ -647,7 +666,8 @@ export function serviceNoticeGap(draft, lines, facts, records) {
     why:"Readers need to know whether the closure affects their trip.",
     evidence:{name:record.name,paragraph,quote:text}
   };
-  if (question) decision.followUp={
+  if (!question) delete decision.followUp;
+  else decision.followUp={
     who:publicWay ? "public works or the route operator" : "the office responsible for the diversion",
     question,impact:"If the turns differ, give a starting point for each approach."
   };
@@ -814,14 +834,20 @@ function accessFeatureLimit(segment,cited) {
     action:"Keep the detail about stairs. Check any broader access claim against the reporting."};
 }
 
-// A gesture or object can be worth keeping without proving an inner state.
-// Restrict the check to claims about a person, not the mood of a scene.
+// A gesture or object can be worth keeping without proving a feeling or
+// personal history. A visual background alone does not describe a person.
+const attributedBackground = /\b(?:signals?|reveals?|suggests?|implies|shows?|conveys?|indicates?|establishes?|betrays?|confirms?|tells us about)\b[^.!?]{0,65}\b(?:his|her|their|[\p{L}-]+['’]s)\s+(?:[\p{L}-]+\s+){0,2}(background|occupation|profession|trade|social class|income|upbringing|personal history)\b/iu;
 const attributedFeeling = /\b(?:(?:his|her|their|[\p{L}]+['’]s)\s+(?:own\s+)?(desperation|anxiety|fear|relief|anger|grief|shame|frustration|distress|excitement|embarrassment|nervousness)|(?:he|she|they|[\p{L}]+)\s+(?:feels?|felt|was|were)\s+(?:clearly\s+)?(desperate|anxious|afraid|relieved|angry|ashamed|frustrated|distressed|excited|embarrassed|nervous))\b/iu;
 function observationLimit(segment,passage,cited) {
   const feeling=attributedFeeling.exec(segment);
-  if (!feeling || /\?|\b(?:ask|verify|whether|avoid|cannot|never|might|may|could|don’t|not|doesn['’]t|can['’]t)\b/iu.test(segment)) return;
-  const word=feeling[1] ?? feeling[2];
+  const background=attributedBackground.exec(segment);
+  if ((!feeling && !background) || /\?|\b(?:ask|verify|whether|avoid|cannot|never|might|may|could|don’t|not|doesn['’]t|can['’]t)\b/iu.test(segment)) return;
+  const word=background?.[1] ?? feeling[1] ?? feeling[2];
   if ([passage.quote,...cited.map(f=>f.evidence.quote)].some(quote=>new RegExp("\\b"+word+"\\b","iu").test(quote))) return;
+  if (background) return {
+    reason:"The detail helps readers picture the scene. It alone cannot tell them the person’s history.",
+    action:"Keep the observed detail. If the person’s experience matters here, ask about it and attribute the answer."
+  };
   return {
     reason:"The reader can picture what the reporter observed. The detail alone cannot tell us how the person felt.",
     action:"Keep the observation. If the person’s feelings matter, ask how they felt and attribute the answer."
@@ -837,7 +863,7 @@ export function adviceLimit(passage,words,lines,facts,records,comparison) {
   const nearby = records.length !== 1 ? [] : facts.filter(f => f.proposal?.kind === "supported" && f.evidence?.name === records[0].name &&
     f.start >= line.start && f.end <= line.start + line.text.length);
   const cited = facts.filter(f=>f.proposal?.kind==="supported" && f.evidence && overlaps(f,passage));
-  if (!entry && !cited.length && !attributedFeeling.test(words) && !inferredImpact.test(words)) return;
+  if (!entry && !cited.length && !attributedFeeling.test(words) && !attributedBackground.test(words) && !inferredImpact.test(words)) return;
   let limit;
   const parts = [];
   for (const {segment} of sentences(words)) {
