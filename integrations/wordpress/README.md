@@ -26,6 +26,12 @@ The release builder copies the standalone review renderer and its dependencies a
 
 The block adapter maps story offsets to Gutenberg client IDs. Text changes use WordPress rich-text operations so links and inline emphasis stay attached. If the block is shared, locked or different from the reviewed copy, the reporter can copy the finding and edit manually. An accepted change participates in ordinary WordPress autosave. Story Review does not call Save, Update or Publish.
 
+## See which words the reviewer will read
+
+Choose **Whole story** or **Selected block and its contents**. Under **Reading scope**, **Preview the story text** shows the current words, including unsaved changes. Select another block to check a different excerpt.
+
+If the post includes media or tables, **What to check yourself** appears beside the word count. For example, a reviewer can check a library photo caption against the gate log. The reviewer cannot see who appears in the photograph. The panel counts captions and table rows in the text and identifies media, embedded posts and other blocks that need your attention. The first 32 such blocks have separate descriptions. Text in the preview still goes with the story beyond that limit.
+
 ## Check the reporting before sending
 
 A gate log can establish how many entries the gate counted. A board notice can explain which extra shifts the library funded. Give each record a distinct name and paste the relevant words under **Reporting to check**. An optional link identifies the source. WordPress sends the link to a configured private service. The native model receives the name and passage. The plugin never fetches that address.
@@ -37,6 +43,10 @@ A reading can include up to 32 records. Each name can use up to 180 characters. 
 If the connection fails, **Check this attempt** checks the receipt. An unchanged private request can use **Retrieve this private review**. When a writer changes the reporting or instructions, **Start a new review** sends the current version under a new request ID and can use another review from the site allowance. An earlier request may already have reached the service.
 
 ## Checking a revision
+
+If you edit a paragraph in WordPress after a review, **Copy current post text** includes the new words. It copies plain text from the post body. Reporting records and review notes stay in the panel. If you reviewed one block, **Copy current excerpt text** covers that block and its contents. Return to the same block to copy it after selecting a different one.
+
+The panel tells you when a change to the post or reporting leaves you looking at an earlier review. You can copy your latest wording without asking for another review.
 
 On a phone, open **Options → Panels → Story Review**. Select a score to inspect the passage behind it. **Lowest** and **Tied lowest** identify where the reader may need help. **Feedback** opens a private note for a single finding. Its copy preview contains the writer's comments and a location label. The plugin leaves out the quoted passage and the reporting.
 

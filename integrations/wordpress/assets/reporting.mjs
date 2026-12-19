@@ -1,4 +1,4 @@
-import {checkedReporting,maxReportingRecords,reportingUrl} from "../engine/reporting-sources.mjs";
+import {checkedReporting,maxReportingRecords,reportingUrl,reportingRecords} from "../engine/reporting-sources.mjs";
 
 // Keep the controls in the editor tab. The only way reporting leaves this
 // component is a fresh read of the visible rows when the writer asks to send.
@@ -112,7 +112,7 @@ export function reportingPanel({node,button,field,translate},onChange) {
       row.title.textContent=title;
       row.remove.setAttribute("aria-label",translate("Remove record")+" "+number);
       const issue=record && problem(row,record,seen,draft);
-      const showError=issue && (submitting || !row.hint.hidden);
+      const showError=issue && (submitting || !row.hint.hidden || record.name.length>180 || record.url?.length>4096);
       for (const input of [row.name,row.text,row.url]) {
         if (showError && input===issue[0]) {
           input.setAttribute("aria-invalid","true");
@@ -156,7 +156,32 @@ export function reportingPanel({node,button,field,translate},onChange) {
   }
   sources.addEventListener("input",change);
   addRow(false);
-  return {sources,summary,collect:draft=>update(draft,true),clearRemoval,
+  function matches(input) {
+    const previous=reportingRecords(input);
+    const current=fields.map(recordFor).filter(Boolean);
+    return current.length===previous.length && current.every((row,index)=>{
+      const record=previous[index];
+      return row.name===record.name && row.text===record.text &&
+        (row.url ? reportingUrl(row.url)===record.url : !record.url);
+    });
+  }
+  // Include partially entered records in the preview. Submission still requires
+  // every nonempty record to pass collect(), including its name and link.
+  function measure() {
+    const records=[];
+    let longest=null;
+    fields.forEach((row,index)=>{
+      const record=recordFor(row);
+      if (!record) return;
+      if (record.url) record.url=reportingUrl(record.url) ?? record.url;
+      records.push(record);
+      if (record.text.length>(longest?.length ?? 0)) {
+        longest={number:index+1,length:record.text.length,field:row.text};
+      }
+    });
+    return {records,longest};
+  }
+  return {sources,summary,collect:draft=>update(draft,true),clearRemoval,matches,measure,
     setDraft(draft) {if (draft!==currentDraft) update(draft);}
   };
 }

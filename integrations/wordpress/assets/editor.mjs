@@ -1,11 +1,12 @@
 import {articleRequest,genres,readArticle} from "../engine/article-review.mjs";
 import {reviewInput,rubricVersion} from "../engine/review-contract.mjs";
-import {showArticle} from "../engine/article-view.mjs";
+import {copyControl,showArticle} from "../engine/article-view.mjs";
 import {reporterFeedback} from "../engine/writer-view.mjs";
 import {changedReviewConditions} from "../engine/article-edits.mjs";
 import {blockSnapshot,editorBridge} from "./blocks.mjs";
 import {serviceReading} from "./service-reading.mjs";
 import {reportingPanel} from "./reporting.mjs";
+import {reviewSize} from "./review-size.mjs";
 
 const config=window.synthesisStoryReview, wp=window.wp;
 function asset(path) {
@@ -25,6 +26,11 @@ function button(label,fn,primary=false) {
   control.type="button";
   control.addEventListener("click",fn);
   return control;
+}
+function focusReading(host) {
+  const title=host.querySelector(".draft-score-summary h3");
+  title.focus({preventScroll:true});
+  title.scrollIntoView({block:"start"});
 }
 function field(parent,label,type="textarea") {
   const container=node("label"), input=node(type);
@@ -56,7 +62,14 @@ function frame(host) {
     const href=anchor?.getAttribute("href") || "";
     if (href.startsWith("#") && href.length>1) {
       const target=root.getElementById(href.slice(1));
-      if (target) {event.preventDefault(); if (target.tagName==="DETAILS") target.open=true; target.scrollIntoView({block:"start"});}
+      if (target) {
+        event.preventDefault();
+        if (target.tagName==="DETAILS") target.open=true;
+        const start=target.querySelector(":scope > summary") || target;
+        if (start===target && !start.hasAttribute("tabindex")) start.tabIndex=-1;
+        start.focus({preventScroll:true});
+        start.scrollIntoView({block:"start"});
+      }
     } else if (/^(quality-profile|faq|article-example)\.html(?:#|$)/u.test(href)) {
       anchor.href=new URL(href,"https://storyreview.synthesiswork.org/").href;
       anchor.target="_blank"; anchor.rel="noopener";
@@ -84,7 +97,7 @@ function about(parent) {
 }
 // Retain only the reading being compared and its exact WordPress snapshot in this tab.
 // A changed request can still show the wording pair, but cannot attribute a score change to it.
-function showReading(host,current,{prior,restore,reread,onEdit,kept=[]}={}) {
+function showReading(host,current,{prior,restore,reread,onEdit,kept=[],storyCopy}={}) {
   const {input,reading,bridge}=current;
   host.replaceChildren();
   const copy=details(bridge?"Reviewed text":"Read and edit the practice copy");
@@ -113,7 +126,18 @@ function showReading(host,current,{prior,restore,reread,onEdit,kept=[]}={}) {
     notice.textContent="";
     onEdit?.(current);
   },{
-    editorBridge:draftBridge, giveFeedback:feedback.open, keptPassages:kept,
+    editorBridge:draftBridge, giveFeedback:feedback.open, keptPassages:kept, storyCopy,
+    // The evidence can be several screens away from the five scores.
+    ratingReturn:id=>{
+      const back=button("Back to scores",()=>{
+        const scores=body.querySelectorAll(".component-scores button");
+        const selected=Array.from(scores).find(item=>item.dataset.axis===id);
+        selected.focus({preventScroll:true});
+        selected.scrollIntoView({block:"center"});
+      });
+      back.className="link-button";
+      return back;
+    },
     previous:conditions?.length===0 ? prior.reading : null,
     revision:change ? {changes:change.changes,conditions,restore:()=>{
       if (textarea.value!==input.draft) return false;
@@ -194,6 +218,60 @@ async function practice(host) {
   host.append(node("p","These are worked examples. Your choices last while this page is open.","subtle"));
   about(host);
 }
+function readingScope(form) {
+  const count=node("p",null,"subtle");
+  count.id="review-scope-count";
+  const gaps=node("section",null,"scope-gaps");
+  const heading=node("strong","What to check yourself");
+  heading.id="scope-gaps-label";
+  gaps.setAttribute("aria-labelledby",heading.id);
+  gaps.id="review-scope-gaps";
+  const inspect=node("p"),included=node("p"),limit=node("p");
+  gaps.append(heading,inspect,included,limit);
+  const preview=details("Preview the story text");
+  preview.className="story-text-preview";
+  const words=node("div",null,"story-words");
+  words.tabIndex=0;
+  words.setAttribute("role","region");
+  words.setAttribute("aria-label",translate("Story text for this review"));
+  preview.append(words);
+  form.append(count,gaps,preview);
+  function amount(n,one,many) {
+    return n ? n+" "+translate(n===1?one:many) : "";
+  }
+  function show(element,text) {
+    if (element.textContent!==text) element.textContent=text;
+    element.hidden=!text;
+  }
+  return (snapshot,name,excerpt)=>{
+    const {draft,rows,counts,coverage}=snapshot;
+    const total=draft.trim().split(/\s+/u).filter(Boolean).length - snapshot.cellSeparators;
+    const describe=total ? total+" "+translate(total===1?"word":"words")+" "+
+      translate(excerpt?"in the selected excerpt":"in the current post") :
+      translate(excerpt?"Select a block with text or choose Whole story.":"Add text to the post to run a review.");
+    show(count,name+" · "+describe);
+    preview.hidden=!total;
+    if (words.textContent!==draft) {
+      words.textContent=draft;
+      words.scrollTop=0;
+    }
+    gaps.hidden=!coverage;
+    if (!coverage) {
+      for (const part of [inspect,included,limit]) show(part,"");
+      return;
+    }
+    const types=[amount(counts.image,"image","images"),amount(counts.video,"video","videos"),
+      amount(counts.audio,"audio clip","audio clips"),amount(counts.post,"embedded post","embedded posts"),
+      amount(counts.table,"table","tables"),amount(counts.interactive,"other block","other blocks")].filter(Boolean);
+    const readable=[amount(rows.filter(row=>row.attribute==="caption").length,"caption","captions"),
+      amount(rows.filter(row=>["head","body","foot"].includes(row.attribute)).length,"table row","table rows")].filter(Boolean);
+    const manual=types.length===1 && counts.image===1 ? "Check the photo in WordPress. The reviewer can’t see the image." :
+      "Check the originals in WordPress. The reviewer gets text and block descriptions only.";
+    show(inspect,types.join(" · ")+". "+translate(manual));
+    show(included,readable.length ? translate("The story text includes")+" "+readable.join(" "+translate("and")+" ")+"." : "");
+    show(limit,coverage.additional ? translate("Only the first 32 blocks with media or other special content get individual descriptions.") : "");
+  };
+}
 function mountEditor(host,postId,wp) {
   const main=frame(host);
   const post=()=>wp.data.select("core/editor"), blocks=()=>wp.data.select("core/block-editor");
@@ -215,17 +293,20 @@ function mountEditor(host,postId,wp) {
   }
   const form=node("div",null,"story-form"), scope=field(form,"Reading scope","select");
   for (const [name,value] of [["Whole story","whole"],["Selected block and its contents","excerpt"]]) { const o=node("option",name);o.value=value;scope.append(o); }
-  const count=node("p",null,"subtle"); form.append(count);
-  let chosen=null;
+  const showScope=readingScope(form);
+  scope.setAttribute("aria-describedby","review-scope-count");
+  let chosen=null,preview=null;
+  const selectionNow=()=>scope.value==="excerpt" ? (blocks().getSelectedBlockClientId() || chosen || "no-selection") : null;
   const updateCount=()=>{
     const selected=blocks().getSelectedBlockClientId();
     if (selected) chosen=selected;
     const snapshot=blockSnapshot(wp,scope.value==="excerpt" ? (chosen || "no-selection") : null);
     reporting.setDraft(snapshot.draft);
-    const words=snapshot.draft.trim().split(/\s+/u).filter(Boolean).length;
-    const name=post().getEditedPostAttribute("title") || "Untitled post";
-    count.textContent=name+" · "+words+" words"+(scope.value==="excerpt"?" in the selected excerpt":" in the current post")+
-      (snapshot.coverage ? " · "+(snapshot.coverage.components.length+snapshot.coverage.additional)+" non-text components identified" : "");
+    showScope(snapshot,post().getEditedPostAttribute("title") || translate("Untitled post"),scope.value==="excerpt");
+    scope.setAttribute("aria-describedby",snapshot.coverage ? "review-scope-count review-scope-gaps" : "review-scope-count");
+    preview=snapshot;
+    updateSize(snapshot);
+    updateReading(snapshot);
   };
   const genre=field(form,"Article type","select");
   for (const g of genres) {const o=node("option",g==="Auto"?"Identify from my story":g);o.value=g;genre.append(o);}
@@ -233,14 +314,51 @@ function mountEditor(host,postId,wp) {
   form.append(reporting.sources);
   const audience=field(form,"Audience or assignment (optional)");
   const question=field(form,"What would you like a second opinion on? (optional)");
+  const size=reviewSize({node,button,translate},{scope,audience,question,reporting});
+  function updateSize(snapshot) {
+    if (status.textContent===recordPrompt && !reporting.sources.querySelector("[aria-invalid=true]")) status.textContent="";
+    const fits=size.update(snapshot);
+    run.disabled=busy || !fits || !snapshot.draft.trim();
+    retry.disabled=busy || !fits;
+    return fits;
+  }
   const destination=config.mode==="private" ? "Your publisher’s service at "+config.destination : "Your site’s "+config.destination+" connection";
   const notice=destination+" receives the story, any reporting, and your question when you run the review. Your site covers model usage. "+
     (config.mode==="private" ? config.retention : "The plugin keeps a receipt for 24 hours. The provider and host set their own retention policies.")+
     " Review notes stay in this tab. WordPress can autosave edits you choose.";
   const status=node("p",null,"status"); status.setAttribute("role","status");
+  const recordPrompt=translate("Check the highlighted reporting record before sending.");
+  status.tabIndex=-1;
   const result=node("div"), endpoint="/synthesis-story-review/v1/posts/"+postId+"/reviews";
+  const changed=node("p",null,"review-changed");
+  changed.setAttribute("role","status");
+  changed.hidden=true;
   let previous=null, busy=false, active=null, receipt=null;
+  let storyCopy=null, lastText=null;
+  function inScope(current) {
+    return post().getCurrentPostId()===postId && current.selection===selectionNow();
+  }
+  function updateReading(snapshot) {
+    if (!active) return;
+    const messages=[];
+    const same=inScope(active);
+    if (!same) messages.push(translate("The reading scope changed. Return to the reviewed post or block to copy its text."));
+    else if (!snapshot.draft) messages.push(translate("The reviewed text is no longer in the post."));
+    else if (!active.bridge.matches()) messages.push(translate("Your post changed. These scores and notes refer to an earlier version."));
+    if (!reporting.matches(active.input)) messages.push(translate("Your reporting changed. The fact check uses the earlier records."));
+    const text=messages.length ? messages.join(" ")+" "+translate("Run a new review when you want to check the changes.") : "";
+    if (changed.textContent!==text) changed.textContent=text;
+    changed.hidden=!text;
+    const next=same ? snapshot.draft : "";
+    if (lastText!==next) storyCopy.clear();
+    storyCopy.copy.disabled=!next;
+    lastText=next;
+  }
   function invalidateReplay() {
+    if (preview) {
+      updateSize(preview);
+      updateReading(preview);
+    }
     if (!previous || busy) return;
     previous=null;
     retry.hidden=true;
@@ -251,9 +369,18 @@ function mountEditor(host,postId,wp) {
     // Older DOM nodes hold callbacks, including feedback fields. Drop the
     // detached host before storing a comparison so readings cannot chain.
     if (prior) delete prior.textarea;
-    active=showReading(result,current,{prior,kept,onEdit:updateCount,
+    // The review textarea holds the earlier reading. Read the live block store at
+    // the click, even if no subscription callback has arrived since the last edit.
+    storyCopy=copyControl(translate(current.selection ? "Copy current excerpt text" : "Copy current post text"),()=>{
+      if (!inScope(current)) return "";
+      return blockSnapshot(wp,current.selection).draft;
+    },translate("Check the current post and reading scope before copying."));
+    storyCopy.group.prepend(node("p",current.selection ?
+      "Plain text from the reviewed block and its contents. Other blocks and reporting stay out." :
+      "Plain text from the post, including your latest edits. Reporting and review notes stay out.","subtle"));
+    active=showReading(result,current,{prior,kept,storyCopy,onEdit:updateCount,
       reread:(draft,message)=>{
-        const selection=scope.value==="excerpt" ? (chosen || "no-selection") : null;
+        const selection=selectionNow();
         if (draft!==active || !draft.bridge.matches() || !draft.decision || selection!==draft.selection) {
           message.textContent="Your post or reading scope changed. Choose Run review to read the current text.";
           message.scrollIntoView({block:"center"});
@@ -267,10 +394,12 @@ function mountEditor(host,postId,wp) {
         display(earlier,null,earlierKeeps(earlier));
         status.textContent="Earlier wording restored in the post. These ratings apply to the earlier draft.";
         updateCount();
-        result.scrollIntoView({block:"start"});
+        focusReading(result);
         return true;
       }
     });
+    result.prepend(changed);
+    updateCount();
   }
   const check=button("Check this attempt",async()=>{
     if (!receipt) return;
@@ -284,7 +413,7 @@ function mountEditor(host,postId,wp) {
   const retry=button("Retrieve this private review",()=>submit(true)); retry.hidden=true;
   async function submit(replay=false,revision=null) {
     if (busy || (replay && !previous)) return;
-    const selection=scope.value==="excerpt"?(chosen || "no-selection"):null;
+    const selection=selectionNow();
     let snapshot;
     try {snapshot=blockSnapshot(wp,selection);}
     catch (error) {
@@ -292,17 +421,27 @@ function mountEditor(host,postId,wp) {
       return;
     }
     const records=reporting.collect(snapshot.draft);
+    if (!updateSize(snapshot)) {
+      previous=null;
+      retry.hidden=true;
+      size.focus();
+      return;
+    }
     if (!records) {
-      status.textContent="Check the highlighted reporting record before sending.";
+      status.textContent=recordPrompt;
       return;
     }
     const controls=[run,check,retry,scope,genre,reporting.sources,audience,question];
     busy=true;
+    // Disabling the focused button loses its place. Give the request a stable
+    // focus target and let the writer move elsewhere while the reply arrives.
+    status.textContent=translate("Reading your story and the reporting you supplied…");
+    status.focus({preventScroll:true});
+    status.scrollIntoView({block:"nearest"});
     for (const control of controls) control.disabled=true;
     try {
       const current=reviewInput({draftId:"post-"+postId,draft:snapshot.draft,genre:genre.value,...(selection?{excerpt:true}:{}),
-        ...(records.length?{sources:records}:{}),...(audience.value.trim()?{assignment:audience.value.trim()}:{}),
-        ...(question.value.trim()?{question:question.value.trim()}:{}),...(snapshot.coverage?{coverage:snapshot.coverage}:{})});
+        ...(records.length?{sources:records}:{}),...size.brief(),...(snapshot.coverage?{coverage:snapshot.coverage}:{})});
       // Compare the entire request again. A browser can fill a control without emitting an input event.
       if (replay && (previous.selection!==selection || JSON.stringify(current)!==JSON.stringify(previous.input))) {
         previous=null;
@@ -318,7 +457,6 @@ function mountEditor(host,postId,wp) {
           bridge:editorBridge(wp,snapshot,selection)};
       }
       if (!previous.bridge.matches()) throw new Error("The post changed after this request. Choose Run review for the current text.");
-      status.textContent="Reading your story and the reporting you supplied…";
       const {input,operation}=previous;
       reporting.clearRemoval();
       receipt=operation;
@@ -334,28 +472,31 @@ function mountEditor(host,postId,wp) {
       previous=null;
       receipt=null;
       check.hidden=true; retry.hidden=true;
-      result.scrollIntoView({block:"start"});
+      if (status.matches(":focus")) focusReading(result);
     } catch (error) {
       status.textContent=error.message || "The connection ended before the site returned a review. Your draft is still open.";
       if (previous) {check.hidden=false; retry.hidden=config.mode!=="private" || !previous.bridge.matches(); run.textContent=translate("Start a new review");}
     } finally {
       busy=false;
       for (const control of controls) control.disabled=false;
+      updateCount();
     }
   }
   const run=button("Run review",()=>submit(false),true);
-  form.append(reporting.summary,node("p",notice+" Each revision you ask to review uses the same connection. Feedback stays in this tab until you copy it.","privacy"),run,check,retry,status);
+  run.setAttribute("aria-describedby","review-size-count review-size-advice");
+  form.append(reporting.summary,node("p",notice+" Each revision you ask to review uses the same connection. Feedback stays in this tab until you copy it.","privacy"),size.panel,status,run,check,retry);
   main.append(form,result); about(main);
   scope.addEventListener("change",updateCount); updateCount();
   // Calculate the count when the blocks or selection change, while this panel is visible.
   let lastBlocks, lastSelection,lastTitle;
-  return wp.data.subscribe(()=>{
+  const unsubscribe=wp.data.subscribe(()=>{
     if (!host.isConnected) return;
     const tree=blocks().getBlocks(), selected=blocks().getSelectedBlockClientId(), headline=post().getEditedPostAttribute("title");
     if(tree!==lastBlocks || selected!==lastSelection || headline!==lastTitle) {
       lastBlocks=tree;lastSelection=selected;lastTitle=headline;updateCount();
     }
   });
+  return {unsubscribe,refresh:updateCount};
 }
 
 async function initialize() {
@@ -375,9 +516,35 @@ async function initialize() {
         for (const old of sessions.values()) old.unsubscribe?.();
         sessions.clear();
         const host=document.createElement("div"); host.className="story-review-panel";
-        session={host,unsubscribe:mountEditor(host,postId,{data:registry,richText:wp.richText,apiFetch:wp.apiFetch})}; sessions.set(postId,session);
+        function focusBlock(id) {
+          const blocks=registry.dispatch("core/block-editor");
+          // WordPress places its initial caret as the block gains focus.
+          // Complete that render before asking it to select the quoted words.
+          if (registry.select("core/block-editor").getSelectedBlockClientId()===id) {
+            wp.element.flushSync(()=>blocks.clearSelectedBlock());
+          }
+          wp.element.flushSync(()=>{
+            if (window.matchMedia("(max-width: 782px)").matches &&
+                registry.select("core/edit-post")?.getActiveGeneralSidebarName?.()==="synthesis-story-review/review") {
+              registry.dispatch("core/edit-post").closeGeneralSidebar();
+            }
+            blocks.selectBlock(id);
+          });
+          // An iframe keeps its own selection while the sidebar has focus.
+          // A second jump to that paragraph must also return the keyboard.
+          const frames=host.ownerDocument.querySelectorAll('iframe[name="editor-canvas"]');
+          for (const frame of frames) {
+            const doc=frame.contentDocument;
+            if (doc && !doc.hasFocus() && doc.querySelector('[data-block="'+CSS.escape(id)+'"]')) {
+              frame.contentWindow.focus();
+              break;
+            }
+          }
+        }
+        session={host,...mountEditor(host,postId,{data:registry,richText:wp.richText,apiFetch:wp.apiFetch,focusBlock})}; sessions.set(postId,session);
       }
       mount.current.append(session.host);
+      session.refresh?.();
       return ()=>session.host.remove();
     },[registry]);
     return h("div",{ref:mount});

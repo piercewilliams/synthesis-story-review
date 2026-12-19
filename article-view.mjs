@@ -161,7 +161,7 @@ function earlierRating(before, row) {
   return group;
 }
 
-function quality(reading, textarea, openPassage, onSelect, workflow, scorecard, previous) {
+function quality(reading, textarea, openPassage, onSelect, workflow, scorecard, previous, ratingReturn) {
   const {profile, genre} = reading;
   const box = el("details", null, "review-profile review-section");
   box.open = true;
@@ -194,6 +194,8 @@ function quality(reading, textarea, openPassage, onSelect, workflow, scorecard, 
   const source = el("div");
   const controls = el("div", null, "quality-controls");
   evidence.append(selected, question, quote, source, reason, action, controls);
+  const navigation = ratingReturn && el("div", null, "quality-controls rating-navigation");
+  if (navigation) quote.after(navigation);
 
   function refreshSource(row) {
     const panel = ratingSource(reading, row, workflow.draft);
@@ -226,7 +228,10 @@ function quality(reading, textarea, openPassage, onSelect, workflow, scorecard, 
     const edit = button("Edit in draft", "link-button");
     edit.addEventListener("click", () => workflow.find(row));
     if (!ratingNotes.has(row.id)) ratingNotes.set(row.id, ratingNote(row));
-    controls.replaceChildren(workflow.controls(row), edit, ratingNotes.get(row.id));
+    controls.replaceChildren(workflow.controls(row));
+    if (navigation) navigation.replaceChildren(ratingReturn(row.id), edit);
+    else controls.append(edit);
+    controls.append(ratingNotes.get(row.id));
     if (row.id === "clarity") {
       const context = reading.findings.find(note => note.category === "reader-context");
       if (context) {
@@ -553,7 +558,7 @@ export function revisionComparison(changedPassages,conditions,earlier,reading,re
   return box;
 }
 
-function copyControl(label, getText) {
+export function copyControl(label, getText, emptyMessage = "Select a note to copy first.") {
   const group = el("div", null, "copy-control");
   const copy = button(label, "note-button");
   const notice = el("span", null, "decision-status");
@@ -562,14 +567,21 @@ function copyControl(label, getText) {
   fallback.setAttribute("aria-label", label + " manually");
   fallback.readOnly = true;
   fallback.hidden = true;
+  let generation = 0;
   copy.addEventListener("click", async () => {
+    const request = ++generation;
+    fallback.value = "";
+    fallback.hidden = true;
     const text = getText();
-    if (!text) { notice.textContent = "Select a note to copy first."; return; }
+    if (!text) { notice.textContent = emptyMessage; return; }
     try {
       await navigator.clipboard.writeText(text);
+      if (request !== generation) return;
       notice.textContent = "Copied.";
       fallback.hidden = true;
     } catch {
+      if (request !== generation) return;
+      if (getText() !== text) { notice.textContent = "The text changed. Choose Copy again."; return; }
       fallback.value = text;
       fallback.hidden = false;
       fallback.focus();
@@ -578,7 +590,8 @@ function copyControl(label, getText) {
     }
   });
   group.append(copy, notice, fallback);
-  return {group, clear() {
+  return {group, copy, clear() {
+    generation++;
     fallback.value = "";
     fallback.hidden = true;
     notice.textContent = "";
@@ -602,7 +615,7 @@ function editingWorkflow(reading, textarea, onEdit, options, onUpdate) {
   preview.readOnly = true;
   preview.setAttribute("aria-label", "Selected notes to copy");
   const copyNotes = copyControl("Copy selected notes", () => preview.value);
-  const copyStory = copyControl("Copy revised story", () => textarea.value);
+  const copyStory = options.storyCopy ?? copyControl("Copy revised story", () => textarea.value);
   function updatePreview() {
     preview.value = Array.from(choices.querySelectorAll("input:checked"), check => check.value).join("\n\n");
     preview.hidden = !preview.value;
@@ -1047,7 +1060,7 @@ export function showArticle(container, reading, textarea, onEdit, options = {}) 
       quote.hidden = shared;
       line.querySelector("a").hidden = !shared;
     }
-  }, workflow, scorecard, previous);
+  }, workflow, scorecard, previous, options.ratingReturn);
   if (structure) structure.open = expandStructure;
   const count = reading.paragraphCount;
   const scopeLine = el("p", count + (count === 1 ? " paragraph" : " paragraphs") + " submitted. " +
