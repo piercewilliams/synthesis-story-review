@@ -10,6 +10,12 @@ Synthesis Story Review (formerly SlopCheck) gives a reporter a second editorial 
 
 A fresh sponsored review sends up to 48,000 characters to the provider named in the editor, including the article, any audience note and the name and text of each reporting record. If the article alone fits, shorten a long source to the lines that bear on its claims. The saved examples remain available if the daily allowance runs out. For a published article, paste its URL and check that the preview includes the ending. A review of a selection applies only to the words you submit. [Long-article options](https://storyreview.synthesiswork.org/faq.html#whole-article) · [Public editor privacy note](https://storyreview.synthesiswork.org/#draft-privacy)
 
+## Review a post in WordPress
+
+[Try the library story in WordPress](https://wordpress.org/plugins/synthesis-story-review/?preview=1) without installing anything or entering an API key. Check the opening claim against the gate log, try a different lead and keep the closing scene.
+
+To review your own posts, [install the WordPress plugin](https://wordpress.org/plugins/synthesis-story-review/). An administrator sets up the site’s reviewer under **Settings → Story Review**. Open **Story Review** in the block editor and choose which suggestions to use. You control when to save or publish. [Build and test the plugin](integrations/wordpress/README.md)
+
 ## Compare drafts or review articles in another system
 
 Use the browser to see how a revision changed the prose and which passages the reviewer would keep. An engineering team can install the same reviewer, submit articles through a versioned HTTP API or MCP, and run blind comparisons in bulk using its own model credentials. Start with two fictional drafts and saved readings to see the output without making a provider call. [Compare two drafts](https://storyreview.synthesiswork.org/compare.html#library) · [Batch quickstart](evaluation/README.md) · [Self-hosted API](hosting/MACHINE-REVIEW.md)

@@ -10,6 +10,42 @@ import { chromium, devices, webkit } from "playwright-core";
 import { axes } from "../../article-review.mjs";
 import { libraryStory, libraryTrial } from "../../library-reading.mjs";
 
+test("a writer can try WordPress without sending or replacing the open draft", async t => {
+  const {browser,url}=await openSite(t,{},process.env.STORY_REVIEW_TEST_BROWSER==="webkit" ? webkit : chromium);
+  const plugin="https://wordpress.org/plugins/synthesis-story-review/";
+  for (const options of [{viewport:{width:1366,height:900}},devices["iPhone 13"]]) {
+    const context=await browser.newContext(options);
+    const visits=[],submissions=[];
+    await context.route("https://wordpress.org/**",route=>{
+      const req=route.request();
+      visits.push([req.url(),req.method(),req.headers().referer,req.postData()]);
+      return route.fulfill({contentType:"text/html",body:"<h1>Directory</h1>"});
+    });
+    await context.route("**/api/review",route=>{
+      if (route.request().method()==="POST") submissions.push(route.request().url());
+      return route.fulfill({json:{installation:"public",provider:"OpenAI",maxCharacters:48000,allowance:{limit:1000,remaining:990}}});
+    });
+    const page=await context.newPage();
+    await page.goto(url);
+    const draft=page.locator("#content"), source=page.locator("#source-text");
+    await draft.fill(libraryStory.input.draft);
+    await source.fill(libraryStory.input.source.text);
+    for (const destination of [plugin+"?preview=1",plugin]) {
+      const link=page.locator('a[href="'+destination+'"]');
+      assert.equal(await link.isVisible(),true);
+      const [tab]=await Promise.all([page.waitForEvent("popup",{timeout:6000}),link.click()]);
+      await tab.getByRole("heading",{name:"Directory"}).waitFor({timeout:5000});
+      assert.equal(await tab.evaluate(()=>window.opener===null),true);
+      await tab.close();
+      assert.equal(await draft.inputValue(),libraryStory.input.draft);
+      assert.equal(await source.inputValue(),libraryStory.input.source.text);
+    }
+    assert.deepEqual(visits,[[plugin+"?preview=1","GET",undefined,null],[plugin,"GET",undefined,null]]);
+    assert.deepEqual(submissions,[]);
+    await context.close();
+  }
+});
+
 test("a normal browser tab starts personal sign-in in place and leaves the original story open", async t => {
   const {browser, url} = await openSite(t);
   const context = await browser.newContext();
