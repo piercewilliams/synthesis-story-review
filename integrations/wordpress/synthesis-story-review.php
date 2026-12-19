@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Synthesis Story Review
  * Description: A second editorial read inside the block editor. Compare a passage with your reporting and decide what to change or keep.
- * Version: 0.1.1
+ * Version: 0.2.0
  * Requires at least: 7.0
  * Requires PHP: 7.4
  * Author: Synthesis Engineering
@@ -12,7 +12,7 @@
 namespace Synthesis\StoryReview;
 defined( 'ABSPATH' ) || exit;
 
-const VERSION = '0.1.1';
+const VERSION = '0.2.0';
 const SETTINGS = 'synthesis_story_review_settings';
 const API = 'synthesis-story-review/v1';
 require_once __DIR__ . '/includes/settings.php';
@@ -42,7 +42,7 @@ function load_editor( $practice = false ) {
     if ( ! current_user_can( 'edit_posts' ) && ! current_user_can( 'edit_pages' ) ) { return; }
     $config = settings();
     $boot = array(
-        'base' => plugins_url( '/', __FILE__ ), 'mode' => $config['mode'],
+        'base' => plugins_url( '/', __FILE__ ), 'version' => VERSION, 'mode' => $config['mode'],
         'enabled' => wp_supports_ai() && may_review(), 'practice' => $practice,
         'destination' => $config['mode'] === 'private' ? wp_parse_url( $config['service'], PHP_URL_HOST ) : trim( $config['provider'] . ' ' . $config['model'] ),
         'adminUrl' => current_user_can( 'manage_options' ) ? admin_url( 'options-general.php?page=synthesis-story-review-settings' ) : '',
