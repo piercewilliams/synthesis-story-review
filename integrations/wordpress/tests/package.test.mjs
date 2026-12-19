@@ -7,8 +7,65 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {fileURLToPath,pathToFileURL} from "node:url";
 import {passageToKeep} from "../../../article-view.mjs";
+import {blockSnapshot,editorBridge} from "../assets/blocks.mjs";
 
 const run=promisify(execFile);
+// Immutable block snapshots like those exposed by the WordPress data registry.
+// Use plain text here so the test isolates ordering, identity and edit permissions.
+function draftSite() {
+  let blocks=["One.","Two.","Three."].map((content,index)=>({
+    clientId:"block-"+index,name:"core/paragraph",attributes:{content}
+  }));
+  const locked=new Set();
+  const store={
+    getBlocks:()=>blocks, getBlock:id=>blocks.find(b=>b.clientId===id),
+    getBlockRootClientId:()=>"", getBlockParents:()=>[], getBlockOrder:()=>blocks.map(b=>b.clientId),
+    canEditBlock:id=>!locked.has(id), canMoveBlocks:()=>true, getBlockEditingMode:()=>"default",
+    updateBlockAttributes(id,update) {
+      blocks=blocks.map(b=>b.clientId===id ? {...b,attributes:{...b.attributes,...update}} : b);
+    },
+    moveBlocksToPosition([id],from,to,index) {
+      const item=this.getBlock(id);
+      blocks=blocks.filter(b=>b!==item);
+      blocks.splice(index,0,item);
+    }
+  };
+  const wp={data:{select:()=>store,dispatch:()=>store,batch:fn=>fn()},
+    richText:{create:({html,text})=>({text:text??html,formats:[]}),toHTMLString:({value})=>value.text,
+      insert:(old,value,start,end)=>({text:old.text.slice(0,start)+value.text+old.text.slice(end)})}};
+  const initial=blockSnapshot(wp),bridge=editorBridge(wp,initial);
+  const replace=(index,word)=>{
+    const row=initial.rows[index],current=blockSnapshot(wp),range=current.rows.find(v=>v.id===row.id);
+    bridge.commit({action:"apply",item:row,before:current.draft,after:current.draft.replace(range.text,word),range});
+  };
+  return {store,locked,initial,bridge,replace,now:()=>blockSnapshot(wp)};
+}
+
+test("restoring a reread reverses only the panel's edits and its paragraph move",()=>{
+  const {initial,bridge,replace,now}=draftSite();
+  replace(1,"Two, revised.");
+  const current=now();
+  bridge.commit({action:"apply",item:{...initial.rows[2],kind:"move"},range:current.rows[2],
+    before:current.draft,after:"Three.\n\nOne.\n\nTwo, revised."});
+  replace(0,"One new sentence.");
+  assert.equal(now().draft,"Three.\n\nOne new sentence.\n\nTwo, revised.");
+  assert.equal(bridge.restore(),true);
+  assert.deepEqual(now(),initial);
+  assert.equal(bridge.restore(),false);
+});
+
+test("a new block lock, a manual edit or a formatting change stops the whole restore",()=>{
+  for (const change of ["lock","typing","style"]) {
+    const {store,locked,bridge,replace,now}=draftSite();
+    replace(0,"Longer opening."); replace(2,"Revised ending.");
+    if (change==="lock") locked.add("block-0");
+    else store.updateBlockAttributes("block-0",change==="style"?{align:"right"}:{content:"Newer opening."});
+    const before=now();
+    assert.equal(bridge.restore(),false,change);
+    assert.deepEqual(now(),before,change);
+  }
+});
+
 let folder,read,saved,target;
 before(async()=>{
   folder=await mkdtemp(join(tmpdir(),"wordpress-story-review-"));
@@ -44,6 +101,36 @@ test("the packaged practice reading opens through the private-service result con
   assert.ok(original.facts.some(note=>note.quote.includes("decide") && note.evidence.quote.includes("consider")));
   assert.match(original.recordText,/second staff member/);
 });
+test("the practice comparison covers exactly the suggested lead and keeps the board question open",async()=>{
+  const edit=saved.review.editing.suggestions[0];
+  const {input,review}=saved.revision;
+  assert.deepEqual(input,{...saved.input,draft:saved.input.draft.replace(edit.quote,edit.replacement)});
+  assert.equal(review.fingerprint,saved.review.fingerprint);
+  const after=await read(input,review);
+  const clarity=after.profile.find(row=>row.id==="clarity");
+  assert.equal(clarity.quote,edit.replacement);
+  // A matched passage still leaves the evidence decision with the reporter.
+  assert.ok(after.facts.some(item=>item.kind==="source-match" && item.paragraph===2 && item.evidence.quote.includes("12 entries")));
+  assert.ok(after.facts.some(item=>item.quote.includes("decide") && item.evidence.quote.includes("consider")));
+  await assert.rejects(read(saved.input,review));
+});
+
+test("an upgraded site requests this release of the entire editor module tree",async()=>{
+  const version=(await readFile(join(target,"readme.txt"),"utf8")).match(/^Stable tag: (\S+)$/m)[1];
+  const header=await readFile(join(target,"synthesis-story-review.php"),"utf8");
+  assert.ok(header.includes("Version: "+version) && header.includes("const VERSION = '"+version+"'"));
+  const files=(await readdir(target,{recursive:true})).filter(name=>name.endsWith(".mjs"));
+  let imports=0;
+  for(const file of files){
+    const text=await readFile(join(target,file),"utf8");
+    for(const [,path] of text.matchAll(/from ["'](\.{1,2}\/[^"']+\.mjs[^"']*)["']/gu)){
+      assert.ok(path.endsWith("?ver="+version),file+" imports "+path);
+      imports++;
+    }
+  }
+  assert.ok(imports>5);
+});
+
 test("a result and its action buttons belong to the submitted snapshot and source",async()=>{
   const wrongDraft={...saved.input,draft:saved.input.draft+" New words."};
   await assert.rejects(read(wrongDraft,saved.review));

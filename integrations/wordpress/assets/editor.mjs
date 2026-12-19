@@ -1,10 +1,17 @@
 import {articleRequest,genres,readArticle} from "../engine/article-review.mjs";
-import {reviewInput} from "../engine/review-contract.mjs";
+import {reviewInput,rubricVersion} from "../engine/review-contract.mjs";
 import {showArticle} from "../engine/article-view.mjs";
+import {reporterFeedback} from "../engine/writer-view.mjs";
+import {changedReviewConditions} from "../engine/article-edits.mjs";
 import {blockSnapshot,editorBridge} from "./blocks.mjs";
 import {serviceReading} from "./service-reading.mjs";
 
 const config=window.synthesisStoryReview, wp=window.wp;
+function asset(path) {
+  const url=new URL(path,config.base);
+  url.searchParams.set("ver",config.version);
+  return url.href;
+}
 const translate=text=>wp.i18n.__(text,"synthesis-story-review");
 function node(tag,text,cls) {
   const element=document.createElement(tag);
@@ -37,7 +44,7 @@ function link(text,path) {
 function frame(host) {
   const root=host.attachShadow({mode:"open"});
   for (const href of ["engine/review.css","assets/panel.css"]) {
-    const css=node("link"); css.rel="stylesheet"; css.href=new URL(href,config.base).href; root.append(css);
+    const css=node("link"); css.rel="stylesheet"; css.href=asset(href); root.append(css);
   }
   root.addEventListener("click",event=>{
     const anchor=event.target.closest?.("a[href]");
@@ -63,7 +70,10 @@ function about(parent) {
     link("open-source reviewer","https://github.com/synthesisengineering/synthesis-story-review"),".");
   box.append(note); parent.append(box);
 }
-function showReading(host,input,reading,bridge,onEdit=()=>{}) {
+// Retain only the reading being compared and its exact WordPress snapshot in this tab.
+// A changed request can still show the wording pair, but cannot attribute a score change to it.
+function showReading(host,current,{prior,restore,reread,onEdit,kept=[]}={}) {
+  const {input,reading,bridge}=current;
   host.replaceChildren();
   const copy=details(bridge?"Reviewed text":"Read and edit the practice copy");
   const textarea=field(copy,bridge?"Text submitted for this review":"Practice story"); textarea.rows=9;
@@ -76,17 +86,53 @@ function showReading(host,input,reading,bridge,onEdit=()=>{}) {
     copy.open=true;textarea.focus();textarea.setSelectionRange(range.start,range.end);
     return true;
   }};
-  showArticle(body,reading,textarea,onEdit,{editorBridge:draftBridge});
+  const feedback=reporterFeedback(current.rubric || rubricVersion);
+  const conditions=prior ? changedReviewConditions(prior,current) : null;
+  if (prior && prior.fingerprint!==current.fingerprint) conditions.push("review configuration");
+  const change=prior?.decision;
+  const notice=node("p",null,"status");
+  notice.setAttribute("role","status");
+  current.textarea=textarea;
+  current.kept=kept;
+  current.decision=null;
+  showArticle(body,structuredClone(reading),textarea,decision=>{
+    current.kept=decision.keptPassages;
+    if (!decision.decisionOnly) current.decision=decision.fromPlan ? decision : null;
+    notice.textContent="";
+    onEdit?.(current);
+  },{
+    editorBridge:draftBridge, giveFeedback:feedback.open, keptPassages:kept,
+    previous:conditions?.length===0 ? prior.reading : null,
+    revision:change ? {changes:change.changes,conditions,restore:()=>{
+      if (textarea.value!==input.draft) return false;
+      return restore(prior);
+    }} : null,
+    reviewAgain:reread ? ()=>reread(current,notice) : null
+  });
+  host.append(notice,feedback.panel,feedback.dialog);
+  return current;
+}
+
+// A kept quote can move when a preceding paragraph changes length. Restore it
+// only at an unambiguous location, never at the old offset in a different draft.
+function earlierKeeps(prior) {
+  const draft=prior.input.draft;
+  return prior.kept.flatMap(({quote})=>{
+    const start=draft.indexOf(quote);
+    return start<0 || start!==draft.lastIndexOf(quote) ? [] : [{quote,start,end:start+quote.length}];
+  });
 }
 async function practice(host) {
   host.replaceChildren();
-  let input,reading;
+  let original,revised;
   try {
-    const reply=await fetch(new URL("assets/practice.json",config.base),{credentials:"same-origin"});
+    const reply=await fetch(asset("assets/practice.json"),{credentials:"same-origin"});
     if (!reply.ok) throw new Error();
     const saved=await reply.json();
-    input=saved.input;
-    reading=await serviceReading(input,saved.review);
+    const example=async({input,review})=>({input,reading:await serviceReading(input,review),reviewer:review.reviewer,
+      fingerprint:review.fingerprint,rubric:review.rubricVersion});
+    original=await example(saved);
+    revised=await example(saved.revision);
   } catch {
     const message=node("p","The installed library example could not be opened. Reload the page or ask the administrator to check the plugin files.");
     message.setAttribute("role","alert");host.append(message);return;
@@ -94,14 +140,47 @@ async function practice(host) {
   const heading=node("h1","Thursday after six");
   host.append(node("p","Practice review","eyebrow"),heading,node("p","A library tried staying open late. Does its gate count support the lead? Try an edit or keep a passage here. Only this practice copy changes.","intro"));
   const records=details("Read the gate log and board notice");
-  records.append(node("p",input.source.text,"source-text"));
+  records.append(node("p",original.input.source.text,"source-text"));
   host.append(records);
-  const result=node("div"); host.append(result);
-  showReading(result,input,reading);
-  host.append(node("p","This saved reading works without a provider account. Your choices last while this page is open.","subtle"));
+  const hint=node("p",null,"practice-hint");
+  const compare=button("Compare the saved readings",()=>{
+    if (!matches()) {update();return;}
+    showReading(result,revised,{prior:original,kept:original.kept,restore:prior=>{
+      start(earlierKeeps(prior));
+      hint.focus();
+      return true;
+    }});
+    hint.textContent="This second example scores the revised lead in the full story. Check what the board notice still leaves open.";
+    compare.hidden=true;
+    result.querySelector(".revision-comparison").scrollIntoView({block:"start"});
+    hint.focus({preventScroll:true});
+  },true);
+  hint.tabIndex=-1;
+  const result=node("div"); host.append(hint,compare,result);
+  const matches=()=>original.decision?.revised===revised.input.draft && original.textarea.value===revised.input.draft;
+  function update() {
+    compare.hidden=!matches();
+    hint.textContent=!compare.hidden ? "The lead now matches the second example. Compare the passages and their ratings." :
+      original.textarea.value===original.input.draft ? "Select Use under What to change. Then compare two saved readings without a model account." :
+      "Your own revision stays here. The second saved reading covers only the suggested lead with the rest of the story unchanged.";
+    // The shared renderer creates the edit receipt just after the decision.
+    // Keep the next step within reach even when the reporter is on a phone.
+    queueMicrotask(()=>{
+      const receipt=result.querySelector(".passage-receipt");
+      if (!compare.hidden && receipt) receipt.append(compare);
+      else hint.after(compare);
+    });
+  }
+  function start(kept=[]) {
+    showReading(result,original,{onEdit:update,kept});
+    original.textarea.addEventListener("input",update);
+    update();
+  }
+  start();
+  host.append(node("p","These are worked examples. Your choices last while this page is open.","subtle"));
   about(host);
 }
-function mountEditor(host,postId) {
+function mountEditor(host,postId,wp) {
   const main=frame(host);
   const post=()=>wp.data.select("core/editor"), blocks=()=>wp.data.select("core/block-editor");
   const title=node("h2","A second read");
@@ -156,7 +235,32 @@ function mountEditor(host,postId) {
     " Review notes stay in this tab. WordPress can autosave edits you choose.";
   const status=node("p",null,"status"); status.setAttribute("role","status");
   const result=node("div"), endpoint="/synthesis-story-review/v1/posts/"+postId+"/reviews";
-  let previous=null, busy=false;
+  let previous=null, busy=false, active=null;
+  function display(current,prior=null,kept=[]) {
+    // Older DOM nodes hold callbacks, including feedback fields. Drop the
+    // detached host before storing a comparison so readings cannot chain.
+    if (prior) delete prior.textarea;
+    active=showReading(result,current,{prior,kept,onEdit:updateCount,
+      reread:(draft,message)=>{
+        const selection=scope.value==="excerpt" ? (chosen || "no-selection") : null;
+        if (draft!==active || !draft.bridge.matches() || !draft.decision || selection!==draft.selection) {
+          message.textContent="Your post or reading scope changed. Choose Run review to read the current text.";
+          message.scrollIntoView({block:"center"});
+          return;
+        }
+        submit(false,draft);
+      },
+      restore:earlier=>{
+        if (busy || !earlier.bridge.restore()) return false;
+        earlier.bridge=editorBridge(wp,earlier.snapshot,earlier.selection);
+        display(earlier,null,earlierKeeps(earlier));
+        status.textContent="Earlier wording restored in the post. These ratings apply to the earlier draft.";
+        updateCount();
+        result.scrollIntoView({block:"start"});
+        return true;
+      }
+    });
+  }
   const check=button("Check this attempt",async()=>{
     if (!previous) return;
     try {
@@ -167,7 +271,7 @@ function mountEditor(host,postId) {
   });
   check.hidden=true;
   const retry=button("Retrieve this private review",()=>submit(true)); retry.hidden=true;
-  async function submit(replay=false) {
+  async function submit(replay=false,revision=null) {
     if (busy) return;
     busy=true; run.disabled=true; retry.disabled=true;
     try {
@@ -180,25 +284,34 @@ function mountEditor(host,postId) {
         const input=reviewInput({draftId:"post-"+postId,draft:snapshot.draft,genre:genre.value,...(selection?{excerpt:true}:{}),
           ...(records.length?{sources:records}:{}),...(audience.value.trim()?{assignment:audience.value.trim()}:{}),
           ...(question.value.trim()?{question:question.value.trim()}:{}),...(snapshot.coverage?{coverage:snapshot.coverage}:{})});
-        previous={operation:crypto.randomUUID(),input,snapshot,selection};
+        const same=active?.selection===selection && active.bridge.matches() && active.textarea.value===input.draft;
+        const prior=same && active.decision?.revised===input.draft ? active : null;
+        if (revision && revision!==prior) throw new Error("The post has changed. Choose Run review to read the current text.");
+        previous={operation:crypto.randomUUID(),input,snapshot,selection,prior,kept:same?active.kept:[],
+          bridge:editorBridge(wp,snapshot,selection)};
       }
+      if (!previous.bridge.matches()) throw new Error("The post changed after this request. Choose Run review for the current text.");
       status.textContent="Reading your story and the reporting you supplied…";
       const {input,snapshot,selection,operation}=previous;
       const games=JSON.parse(articleRequest(input).userPrompt).gameListings;
       const data=await wp.apiFetch({path:endpoint,method:"POST",data:{operation,input,...(games?{games}:{})}});
       const reading=data.mode==="native" ? await readArticle(input,async()=>data.raw) : await serviceReading(input,data.review);
-      showReading(result,input,reading,editorBridge(wp,snapshot,selection),()=>updateCount());
-      const reviewer=data.mode==="native" ? data.model : data.review?.reviewer?.model;
-      status.textContent=(reviewer ? "Reviewed with "+reviewer+". " : "Review ready. ")+"Select a passage to try an edit in the open post.";
+      if (!previous.bridge.matches()) throw new Error("The post changed during the review. Your latest edits are still in place. Run a new review for the current post.");
+      const reviewer=data.mode==="native" ? {provider:data.provider,model:data.model} : data.review?.reviewer;
+      display({input,snapshot,selection,reading,reviewer,bridge:previous.bridge,
+        fingerprint:data.review?.fingerprint,rubric:data.review?.rubricVersion},previous.prior,previous.kept);
+      status.textContent=(reviewer?.model ? "Reviewed with "+reviewer.model+". " : "Review ready. ")+"Select a passage to try an edit in the open post.";
+      run.textContent=translate("Run review");
+      previous=null;
       check.hidden=true; retry.hidden=true;
       result.scrollIntoView({block:"start"});
     } catch (error) {
       status.textContent=error.message || "The connection ended before the site returned a review. Your draft is still open.";
-      if (previous) {check.hidden=false; retry.hidden=config.mode!=="private"; run.textContent=translate("Start a new review");}
+      if (previous) {check.hidden=false; retry.hidden=config.mode!=="private" || !previous.bridge.matches(); run.textContent=translate("Start a new review");}
     } finally {busy=false;run.disabled=false;retry.disabled=false;}
   }
   const run=button("Run review",()=>submit(false),true);
-  form.append(node("p",notice,"privacy"),run,check,retry,status);
+  form.append(node("p",notice+" Each revision you ask to review uses the same connection. Feedback stays in this tab until you copy it.","privacy"),run,check,retry,status);
   main.append(form,result); about(main);
   scope.addEventListener("change",updateCount); updateCount();
   // Calculate the count when the blocks or selection change, while this panel is visible.
@@ -220,19 +333,20 @@ async function initialize() {
   const sessions=new Map();
   function Panel() {
     const mount=useRef(null);
+    const registry=wp.data.useRegistry();
     useEffect(()=>{
-      const postId=wp.data.select("core/editor").getCurrentPostId();
+      const postId=registry.select("core/editor").getCurrentPostId();
       if (!postId) return;
       let session=sessions.get(postId);
       if (!session) {
         for (const old of sessions.values()) old.unsubscribe?.();
         sessions.clear();
         const host=document.createElement("div"); host.className="story-review-panel";
-        session={host,unsubscribe:mountEditor(host,postId)}; sessions.set(postId,session);
+        session={host,unsubscribe:mountEditor(host,postId,{data:registry,richText:wp.richText,apiFetch:wp.apiFetch})}; sessions.set(postId,session);
       }
       mount.current.append(session.host);
       return ()=>session.host.remove();
-    },[]);
+    },[registry]);
     return h("div",{ref:mount});
   }
   const icon=h("svg",{xmlns:"http://www.w3.org/2000/svg",viewBox:"0 0 24 24",width:24,height:24,"aria-hidden":true},

@@ -25,6 +25,17 @@
 .primary {color:#fff;background:var(--accent);border:1px solid var(--accent);}
 .secondary {background:#fff;color:var(--accent);border:1px solid var(--border);}
 .status {margin:.2rem 0;}
+.practice-hint {margin:.6rem 0;max-width:64ch;}
+.practice-hint:focus {outline:2px solid var(--accent);outline-offset:3px;}
+.workspace .review-options {margin:1rem 0;}
+.workspace .review-options label {display:block;margin:.7rem 0;}
+.workspace .review-options :is(select,textarea) {display:block;margin-top:.3rem;}
+.workspace .passage-feedback {max-width:min(32rem,calc(100vw - 2rem));box-sizing:border-box;overflow-wrap:anywhere;}
+.workspace .passage-feedback .feedback-heading {flex-wrap:wrap;}
+.workspace .decision-ledger > .note-button {min-height:44px;}
+.workspace :is(.revision-comparison,.quality-evidence,.passage-receipt,.editor-desk,.practice-hint) {scroll-margin-block-start:3.4rem;}
+.workspace .passage-receipt .primary {display:block;margin:.5rem 0 .1rem;}
+.workspace .passage-receipt .primary[hidden] {display:none;}
 .practice-inline {margin-top:1rem;border-top:1px solid var(--border);padding-block:1rem;}
 .workspace [hidden] {display:none!important;}
 .workspace .results,.workspace .review-body,.workspace .review-actions,.workspace .first-reading > * {min-width:0;}
@@ -37,4 +48,7 @@
  .results .component-scores {display:flex;flex-wrap:wrap;}
  .results button {max-width:100%;white-space:normal;}
  .results .passage-actions button {min-height:40px;}
+ .results .revision-pair {grid-template-columns:minmax(0,1fr);}
+ .results .component-scores button {min-height:32px;}
+ .results .revision-comparison {padding:.75rem;}
 }

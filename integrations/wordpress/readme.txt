@@ -3,7 +3,7 @@ Tags: block editor, editing, journalism, fact checking
 Requires at least: 7.0
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 0.1.1
+Stable tag: 0.2.0
 License: MIT
 License URI: https://opensource.org/license/mit
 
@@ -13,20 +13,22 @@ Get a second editorial read inside the block editor. Check a claim against your 
 
 A writer can ask for a reading of an entire story or a selected passage. Five writing ratings lead back to the words behind them. A separate fact check compares the story with reporting excerpts the writer supplies. You decide which edits belong in the post. You can adapt a suggestion in your own words, keep a passage, copy one finding with a comment or undo an individual change. Saving and publishing use the usual WordPress controls.
 
-After activation, open Tools → Story Review. Read the fictional library feature, inspect the gate log and try a revision on the practice copy. This example runs in the browser from files installed with the plugin. It requires no model account.
+After activation, open Tools → Story Review. Read the fictional library feature and inspect the gate log. Try the suggested lead and compare the two saved readings. Both examples run in the browser from files installed with the plugin. They require no model account.
+
+Choose a rating to see the passage behind it. After an edit in the sidebar, choose Review this revision for another reading on the site's connection. Compare the wording, the reporting and the reasons for the ratings. You can write private feedback beside any passage. You decide what to copy.
 
 == Installation ==
 
 1. Upload the release ZIP under Plugins → Add Plugin and activate it.
 2. Try the included library feature under Tools → Story Review.
 3. For live reviews, an administrator opens Settings → Story Review and selects a registered WordPress AI connector and model, or the publisher’s private Story Review service. Choose the eligible roles and site allowance.
-4. Edit a post in the block editor. Open Story Review from the toolbar or the editor's Options menu. Add any reporting excerpts and choose Run review. The panel names the destination before you send the post.
+4. Edit a post in the block editor. Open Story Review from the toolbar. On a phone, open Options → Panels → Story Review. Add any reporting excerpts and choose Run review. The panel names the destination before you send the post.
 
 WordPress core supplies the AI Client. A compatible provider connector and its credentials or local model must already be available to the site. A personal chat subscription or another plugin’s allowance does not supply credits to this plugin. For a private installation, set SYNTHESIS_STORY_REVIEW_SERVICE_TOKEN in the host environment or configuration. Use a private HTTPS service that retains idempotency receipts for at least 24 hours. The service's operator manages provider billing and retention.
 
 == External services and privacy ==
 
-The bundled example makes no external request. A live review starts only when the writer chooses Run review. The site sends the visible story or excerpt, its named reporting passages, editorial question, audience information and any available component descriptions to the model connection the administrator selected. Site-model usage is charged under that connection’s terms. A local model can run on the publisher's own hardware. For the optional private service, the plugin first checks its reviewer configuration and then sends the same material over HTTPS with the installation credential.
+The bundled example makes no external request. A live review starts when the writer asks for a reading or a reread. Each uses the site's connection. The site sends the visible story or excerpt, its named reporting passages, editorial question, audience information and any available component descriptions to the model connection the administrator selected. Site-model usage is charged under that connection’s terms. A local model can run on the publisher's own hardware. For the optional private service, the plugin first checks its reviewer configuration and then sends the same material over HTTPS with the installation credential.
 
 The plugin keeps a receipt and a fingerprint of each review request for 24 hours to recognize retries and enforce site limits. A random key created for this plugin stays on your site until you uninstall it. A private review service receives the receipt ID so it can recognize the same request. The local receipt table contains no draft or review text.
 
@@ -35,6 +37,9 @@ The tab holds review notes. Applying a passage edit changes ordinary WordPress d
 The administrator selects the provider. For provider terms and data handling, consult the selected service, for example [OpenAI terms](https://openai.com/policies/services-agreement/) and [privacy](https://openai.com/policies/privacy-policy/), [Anthropic terms](https://www.anthropic.com/legal/commercial-terms) and [privacy](https://www.anthropic.com/legal/privacy), or [Google API terms](https://ai.google.dev/gemini-api/terms) and [privacy](https://policies.google.com/privacy). A publisher operating its own service supplies the retention notice displayed to its writers.
 
 == Frequently Asked Questions ==
+
+= How can I check whether an edit helped? =
+Select Use or Adapt on a passage. Choose Review this revision in Your editing decisions to get a fresh reading. Select a rating to compare the passages and explanations. If the reviewer or the assignment changed, compare the words directly. Restore earlier wording brings back the earlier text only while your post still matches the revision.
 
 = Can I review an already published post? =
 Yes. Open it in the block editor and request a reading. Opening and running a review do not publish changes. You can keep the published wording or choose a revision in the editor.
@@ -47,3 +52,13 @@ You can read the finding and copy it. Automatic editing requires a current, edit
 
 == Source ==
 The plugin shares its editorial rubric, source checks and review interface with the [open-source project](https://github.com/synthesisengineering/synthesis-story-review). The source and reproducible build are under integrations/wordpress.
+
+== Changelog ==
+
+= 0.2.0 =
+* Compare passages, explanations and source checks across readings. Keep or restore a revision in the block editor.
+* See which ratings need attention and copy private feedback on one passage.
+* Try a second saved reading in the library example and use the full panel width on phones.
+
+= 0.1.1 =
+* First directory release with block editing, a no-key example and site-managed reviews.
