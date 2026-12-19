@@ -124,17 +124,26 @@ export function localAccountControls(doc, refresh) {
     const time = new Date(pendingUntil).toLocaleTimeString(undefined, {hour:"numeric", minute:"2-digit"});
     return "Finish sign-in in the OpenAI tab, then return here. This editor will wait until " + time + ".";
   }
-  function choices(select,rows) {
+  let previousConnection;
+  function choices(select,rows,connectionId) {
     const selected=select.value;
+    const changed=previousConnection && connectionId!==previousConnection;
+    const chooseAgain=changed || (select.options.length && !rows.some(row=>row.id===selected));
+    previousConnection=connectionId;
     select.replaceChildren(...rows.map(row=>new Option(row.label,row.id)));
-    if(rows.some(row=>row.id===selected))select.value=selected;
+    if (chooseAgain && rows.length) {
+      const prompt=new Option("Choose a review model","",false,true);
+      prompt.disabled=true;
+      select.prepend(prompt);
+      select.value="";
+    } else if (selected) select.value=selected;
   }
   function update(config) {
     if(config?.installation!=="personal-chatgpt" || !config.account) {area.hidden=true;return;}
     const a=config.account; area.hidden=false;
     $("chatgpt-browser-tab").hidden = Boolean(a.sharing);
     if(area.previousElementSibling?.id!=="review-availability") $("review-availability").after(area);
-    choices($("chatgpt-model"),a.models);
+    choices($("chatgpt-model"),a.sharing ? a.models : [],a.connectionId);
     $("chatgpt-model-wrap").hidden=!a.sharing;
     $("chatgpt-disconnect").hidden=!a.connected;
     $("chatgpt-reload-models").hidden=!a.sharing;

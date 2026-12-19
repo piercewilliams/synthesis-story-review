@@ -21,6 +21,10 @@ export class AccountError extends Error {
   }
 }
 
+function changedConnection() {
+  return new AccountError("Your ChatGPT connection changed. Check the account and model before sending your draft.",409,"review_connection_changed");
+}
+
 export async function registrationStore(directory) {
   await mkdir(directory, {recursive:true, mode:0o700});
   const hostFile = join(directory,"installation");
@@ -178,8 +182,10 @@ export function chatgptAccount(store, {fetcher = fetch, verificationKeys} = {}) 
     if (!refreshing || refreshing.session !== session) {
       const task = exchange({grant_type:"refresh_token",client_id:session.clientId,refresh_token:session.refresh})
         .then(grant => {
-          if (active !== session) throw new AccountError("Your ChatGPT connection changed.",409);
+          // Disconnect needs the rotated refresh token for revocation, even after
+          // the session has stopped accepting requests.
           applyGrant(session,grant,session.scope);
+          if (active !== session) throw changedConnection();
           if (!session.scope.split(/\s+/).includes(direct)) throw new AccountError("Allow ChatGPT plan usage to continue.",403);
           return session.token;
         }).catch(error=>{ if(active===session && error.status===401) {active=null;notice=error.message;} throw error; })
@@ -190,6 +196,7 @@ export function chatgptAccount(store, {fetcher = fetch, verificationKeys} = {}) 
   }
   async function request(session,path,options) {
     const access = await token(session);
+    if (active !== session) throw changedConnection();
     const response = await network(resource+path,{...options,headers:{Authorization:"Bearer "+access,...options?.headers}});
     if (response.status === 401) {
       if(active === session) {active=null;notice="ChatGPT requires a fresh sign-in.";}
@@ -204,7 +211,7 @@ export function chatgptAccount(store, {fetcher = fetch, verificationKeys} = {}) 
   function status() {
     const expired = pending && Date.now() >= pending.expires;
     return {connected:Boolean(active),sharing:Boolean(active?.scope.split(/\s+/).includes(direct)),
-      label:active?.label,registration:active?.clientId,models:active?.models ?? [],
+      label:active?.label,registration:active?.clientId,connectionId:active?.connectionId,models:active?.models ?? [],
       pendingUntil:expired ? null : pending?.expires ?? null,notice:expired ? expiredSignIn : notice,
       registrations:Array.from(store.registrations.values(), r => ({id:r.clientId,label:r.label ?? "Resume sign-in"}))};
   }
@@ -247,7 +254,8 @@ export function chatgptAccount(store, {fetcher = fetch, verificationKeys} = {}) 
     const label=(typeof who.email === "string" && who.email_verified === true) ? who.email : "ChatGPT account " + clientId.slice(-6);
     await store.save({clientId,subject:who.sub,label});
     if(generation!==attempt.generation) throw new AccountError("A newer sign-in replaced this attempt.",409);
-    const session={clientId,label,models:[]};
+    // Non-secret, per sign-in. Two tabs can share a registration across different logins.
+    const session={clientId,label,connectionId:randomUUID(),models:[]};
     applyGrant(session,grant);
     active=session;
     if (status().sharing) await discoverModels();
@@ -257,30 +265,35 @@ export function chatgptAccount(store, {fetcher = fetch, verificationKeys} = {}) 
     const session=active;
     const response=await request(session,"/models");
     const body=await response.json();
+    if (active !== session) throw changedConnection();
     if(!Array.isArray(body.models)) throw new AccountError("ChatGPT did not supply the models available to this account.",502);
     session.models=body.models.filter(m=>m.visibility==="list" && typeof m.slug==="string" && m.slug)
       .map(m=>({id:m.slug,label:typeof m.display_name==="string"?m.display_name:m.slug}));
     notice=session.models.length?"":"No review model is available on this account.";
   }
-  async function review(model,job,signal) {
+  async function review({model,connectionId},job,signal) {
     const session=active;
-    if (!session?.models.some(m=>m.id===model)) throw new AccountError("Choose a model offered by your connected ChatGPT account.");
+    if (!session || session.connectionId !== connectionId || !session.models.some(m=>m.id===model))
+      throw changedConnection();
     const response=await request(session,"/responses",{method:"POST",signal,headers:{"Content-Type":"application/json",Accept:"text/event-stream"},
       body:JSON.stringify({model,instructions:job.systemPrompt,input:[{role:"user",content:job.userPrompt}],store:false,stream:true})});
     return completedText(response);
   }
   async function disconnect() {
-    generation++;pending=null;
+    const leaving=++generation;
+    pending=null;
     const session=active;
-    if(refreshing?.session===session && session) await refreshing.task.catch(()=>{});
     active=null; notice="";
+    if(session && refreshing?.session===session) await refreshing.task.catch(()=>{});
     if(!session?.refresh) return;
     try {
       const endpoint=authURL((await discovery()).revocation_endpoint);
       const data=new URLSearchParams({client_id:session.clientId,token:session.refresh,token_type_hint:"refresh_token"});
       const res=await network(endpoint,{method:"POST",body:data});
       if(!res.ok) throw Error();
-    } catch {notice="Signed out on this device. Open ChatGPT Settings to confirm or revoke Story Review’s access.";}
+    } catch {
+      if (generation===leaving) notice="Signed out on this device. Open ChatGPT Settings to confirm or revoke Story Review’s access.";
+    }
   }
   return {begin,finish,status,review,discoverModels,disconnect};
 }

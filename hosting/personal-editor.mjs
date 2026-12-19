@@ -115,7 +115,8 @@ export async function personalEditor(account, {port=0}={}) {
         try {input=await readArticleInput(new Request(url,{method:"POST",headers:req.headers,body:Readable.toWeb(req),duplex:"half",signal}));}
         catch(error){return await send(json({error:"Check the draft and named reporting records.",code:"personal_account"},error instanceof RangeError ? 413 : 400));}
         const model=req.headers["x-story-review-model"];
-        const result=await account.review(model,articleRequest(input),signal);
+        const connectionId=req.headers["x-story-review-connection"];
+        const result=await account.review({model,connectionId},articleRequest(input),signal);
         return await send(json({text:result,editorVersion:editor.version,reviewer:{provider:"openai",model,settings:{interface:"ChatGPT plan"}}}));
       }
       if(req.method==="POST" && path==="/api/import") {
@@ -132,7 +133,8 @@ export async function personalEditor(account, {port=0}={}) {
     } catch(error) {
       if(res.headersSent || res.destroyed) return;
       const message=error instanceof AccountError?error.message:"Story Review could not finish this step. You can try again from the editor.";
-      return await send(json({error:message,code:"personal_account"},error instanceof AccountError?error.status:502));
+      const code=error instanceof AccountError && error.code==="review_connection_changed" ? error.code : "personal_account";
+      return await send(json({error:message,code},error instanceof AccountError?error.status:502));
     }
   });
   await new Promise((resolve,reject)=>{server.once("error",reject);server.listen(port,"127.0.0.1",resolve);});
