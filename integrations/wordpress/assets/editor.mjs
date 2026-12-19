@@ -1,5 +1,5 @@
 import {articleRequest,genres,readArticle} from "../engine/article-review.mjs";
-import {reviewInput,rubricVersion} from "../engine/review-contract.mjs";
+import {reviewEngineVersion,reviewInput,rubricVersion} from "../engine/review-contract.mjs";
 import {copyControl,showArticle} from "../engine/article-view.mjs";
 import {reporterFeedback} from "../engine/writer-view.mjs";
 import {changedReviewConditions} from "../engine/article-edits.mjs";
@@ -85,6 +85,25 @@ function standaloneEditor() {
     " ",node("span","Opens the public editor in a new tab. Your work stays here."));
   return note;
 }
+function pluginIdentity(example) {
+  const mode=example ? "Saved example" : !config.enabled || config.mode==="demo"
+    ? "Practice only" : config.mode==="private" ? "Publisher service" : "WordPress AI";
+  const line=node("p",null,"story-version");
+  line.textContent=translate("WordPress plugin")+" v"+config.version+" · "+translate(mode);
+  return line;
+}
+function readingIdentity(current) {
+  // A remote review can come from a different release. Label only the version it reported.
+  const engine=current.engineVersion;
+  const label=current.bridge
+    ? [current.reviewer?.provider,current.reviewer?.model].filter(Boolean).join(" · ")
+    : translate("Saved reading");
+  const line=node("p",null,"reading-identity");
+  const version=typeof engine==="string" && /^\d+(?:\.\d+)+$/u.test(engine)
+    ? translate("Review engine")+" v"+engine : translate("Review engine version unavailable");
+  line.textContent=[label,version,translate("Plugin")+" v"+config.version].filter(Boolean).join(" · ");
+  return line;
+}
 function about(parent) {
   const box=details("About the review");
   const note=node("p");
@@ -145,6 +164,8 @@ function showReading(host,current,{prior,restore,reread,onEdit,kept=[],storyCopy
     }} : null,
     reviewAgain:reread ? ()=>reread(current,notice) : null
   });
+  const title=body.querySelector(".draft-score-summary h3");
+  if (title) title.after(readingIdentity(current));
   host.append(notice,feedback.panel,feedback.dialog);
   return current;
 }
@@ -166,7 +187,7 @@ async function practice(host) {
     if (!reply.ok) throw new Error();
     const saved=await reply.json();
     const example=async({input,review})=>({input,reading:await serviceReading(input,review),reviewer:review.reviewer,
-      fingerprint:review.fingerprint,rubric:review.rubricVersion});
+      fingerprint:review.fingerprint,rubric:review.rubricVersion,engineVersion:review.engineVersion});
     original=await example(saved);
     revised=await example(saved.revision);
   } catch {
@@ -174,7 +195,7 @@ async function practice(host) {
     message.setAttribute("role","alert");host.append(message);return;
   }
   const heading=node("h1","Thursday after six");
-  host.append(node("p","Synthesis Story Review · Practice","eyebrow"),heading,
+  host.append(node("p","Synthesis Story Review · Practice","eyebrow"),pluginIdentity(true),heading,
     node("p","Story Review uses AI to suggest edits and check claims against your reporting. You choose what to change. In this saved example, does the gate log prove twice as many people came?","intro"));
   if (config.practice) host.append(standaloneEditor());
   const records=details("Read the gate log and board notice");
@@ -284,7 +305,7 @@ function mountEditor(host,postId,wp) {
     sample.scrollIntoView({block:"start"});
   });
   const sample=node("section",null,"practice-inline"); sample.hidden=true; tryIt.setAttribute("aria-expanded","false");
-  main.append(title,intro,tryIt,sample);
+  main.append(title,pluginIdentity(false),intro,tryIt,sample);
   if (config.mode==="demo" || !config.enabled) {
     main.append(node("p","Live reviews are off for this account. The library example is ready to use."));
     if (config.adminUrl) main.append(link("Review connection settings",config.adminUrl));
@@ -307,6 +328,7 @@ function mountEditor(host,postId,wp) {
     preview=snapshot;
     updateSize(snapshot);
     updateReading(snapshot);
+    if (previous && !busy && (!inScope(previous) || !previous.bridge.matches())) invalidateReplay();
   };
   const genre=field(form,"Article type","select");
   for (const g of genres) {const o=node("option",g==="Auto"?"Identify from my story":g);o.value=g;genre.append(o);}
@@ -361,7 +383,7 @@ function mountEditor(host,postId,wp) {
     }
     if (!previous || busy) return;
     previous=null;
-    retry.hidden=true;
+    showRetry(false);
     status.textContent="Your review details changed. Start a new review to use the current version.";
   }
   for (const control of [audience,question,scope,genre]) control.addEventListener("input",invalidateReplay);
@@ -401,18 +423,51 @@ function mountEditor(host,postId,wp) {
     result.prepend(changed);
     updateCount();
   }
+  const retryHelp=node("p","Retry sends the same story and reporting again under the same request ID. Your publisher’s service can return a saved review. If it has no record, the retry may use a review.","subtle");
+  retryHelp.id="review-retry-help";
+  const retry=button("Retry this request",()=>submit(true));
+  retry.setAttribute("aria-describedby",retryHelp.id);
+  function showRetry(available) {
+    const offer=available && config.mode==="private" && previous && inScope(previous) && previous.bridge.matches();
+    retry.hidden=retryHelp.hidden=!offer;
+  }
+  showRetry(false);
+  const receiptGuidance=new Map([
+    ["not-started","This review did not start. The site did not count it. Start a new review when you’re ready."],
+    ["pending","The site is still working on this review. Check again before starting another."],
+    ["used","The site counted this review. Starting a new one may use another review from the site’s allowance."],
+    ["unknown","The site could not confirm the result. It counts this attempt toward its allowance. Check with your site administrator before starting another."],
+    ["missing","There is no current receipt. The site can’t tell whether this review ran. Starting another review may use the site’s allowance."]
+  ]);
+  let lookup=null;
   const check=button("Check this attempt",async()=>{
-    if (!receipt) return;
+    if (busy || !receipt || lookup) return;
+    // A retry can reuse a receipt. Compare this specific lookup, not just its URL.
+    const request={path:endpoint+"/"+receipt,method:"GET"};
+    lookup=request;
+    status.textContent=translate("Checking the receipt without sending the story…");
+    showRetry(false);
+    if (check.matches(":focus")) status.focus({preventScroll:true});
+    check.disabled=true;
+    let state;
     try {
-      const data=await wp.apiFetch({path:endpoint+"/"+receipt});
-      status.textContent="Review status: "+data.state+". "+
-        (data.state==="pending"?"The service is still working.":"A new review is a separate request against the site allowance.");
-    } catch {status.textContent="The site could not find this receipt. A new review may use another allowance.";}
+      state=(await wp.apiFetch(request)).state;
+    } catch (error) {
+      if (error?.code==="story_review_missing") state="missing";
+    }
+    if (lookup!==request) return;
+    lookup=null;
+    check.disabled=false;
+    const guidance=receiptGuidance.get(state) ?? "The site could not check this attempt. Try checking again before you start a new review.";
+    status.textContent=translate(guidance);
+    showRetry(state==="used" || state==="unknown");
   });
   check.hidden=true;
-  const retry=button("Retrieve this private review",()=>submit(true)); retry.hidden=true;
   async function submit(replay=false,revision=null) {
-    if (busy || (replay && !previous)) return;
+    if (busy || (replay && (!previous || retry.hidden))) return;
+    lookup=null;
+    check.disabled=false;
+    if (!replay) showRetry(false);
     const selection=selectionNow();
     let snapshot;
     try {snapshot=blockSnapshot(wp,selection);}
@@ -423,7 +478,7 @@ function mountEditor(host,postId,wp) {
     const records=reporting.collect(snapshot.draft);
     if (!updateSize(snapshot)) {
       previous=null;
-      retry.hidden=true;
+      showRetry(false);
       size.focus();
       return;
     }
@@ -445,7 +500,7 @@ function mountEditor(host,postId,wp) {
       // Compare the entire request again. A browser can fill a control without emitting an input event.
       if (replay && (previous.selection!==selection || JSON.stringify(current)!==JSON.stringify(previous.input))) {
         previous=null;
-        retry.hidden=true;
+        showRetry(false);
         throw new Error("Your review details changed. Start a new review to use the current version.");
       }
       if (!replay) {
@@ -466,16 +521,21 @@ function mountEditor(host,postId,wp) {
       if (!previous.bridge.matches()) throw new Error("The post changed during the review. Your latest edits are still in place. Run a new review for the current post.");
       const reviewer=data.mode==="native" ? {provider:data.provider,model:data.model} : data.review?.reviewer;
       display({input,snapshot,selection,reading,reviewer,bridge:previous.bridge,
+        engineVersion:data.mode==="native" ? reviewEngineVersion : data.review?.engineVersion,
         fingerprint:data.review?.fingerprint,rubric:data.review?.rubricVersion},previous.prior,previous.kept);
       status.textContent=(reviewer?.model ? "Reviewed with "+reviewer.model+". " : "Review ready. ")+"Select a passage to try an edit in the open post.";
       run.textContent=translate("Run review");
       previous=null;
       receipt=null;
-      check.hidden=true; retry.hidden=true;
+      check.hidden=true; showRetry(false);
       if (status.matches(":focus")) focusReading(result);
     } catch (error) {
       status.textContent=error.message || "The connection ended before the site returned a review. Your draft is still open.";
-      if (previous) {check.hidden=false; retry.hidden=config.mode!=="private" || !previous.bridge.matches(); run.textContent=translate("Start a new review");}
+      if (previous) {
+        check.hidden=!receipt;
+        showRetry(!["pending","not-started"].includes(error?.data?.attempt));
+        run.textContent=translate("Start a new review");
+      }
     } finally {
       busy=false;
       for (const control of controls) control.disabled=false;
@@ -484,7 +544,7 @@ function mountEditor(host,postId,wp) {
   }
   const run=button("Run review",()=>submit(false),true);
   run.setAttribute("aria-describedby","review-size-count review-size-advice");
-  form.append(reporting.summary,node("p",notice+" Each revision you ask to review uses the same connection. Feedback stays in this tab until you copy it.","privacy"),size.panel,status,run,check,retry);
+  form.append(reporting.summary,node("p",notice+" Each revision you ask to review uses the same connection. Feedback stays in this tab until you copy it.","privacy"),size.panel,status,run,check,retryHelp,retry);
   main.append(form,result); about(main);
   scope.addEventListener("change",updateCount); updateCount();
   // Calculate the count when the blocks or selection change, while this panel is visible.
