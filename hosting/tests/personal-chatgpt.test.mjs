@@ -21,6 +21,7 @@ async function fixture(t) {
     if(target.endsWith("/oauth/token")) {
       if(options.body.get("grant_type")==="refresh_token") {
         state.refreshes=(state.refreshes??0)+1;
+        if (state.renewal) await state.renewal.promise;
         return Response.json({access_token:"refreshed-test-token",expires_in:600,refresh_token:"rotated-test-token"});
       }
       assert.equal(options.body.get("client_id"),issued);
@@ -113,16 +114,70 @@ test("private launch, real OAuth verification and a complete full-story replay t
   assert.match(info.editorVersion,/^Personal editor · v.* · No publisher plugins$/);
   assert.ok((await (await fetch(origin+"/",{headers:{cookie}})).text()).includes(info.editorVersion));
   assert.doesNotMatch(JSON.stringify(info),/local-test-token|refresh-test-token/);
-  const review=()=>fetch(origin+"/api/review",{method:"POST",headers:{...common,"Content-Type":"application/json","X-Story-Review-Model":"fixture-reviewer"},body:JSON.stringify(libraryStory.input)});
-  const response=await review();assert.equal(response.status,200);const reply=await response.json();
+  const review=(connectionId)=>fetch(origin+"/api/review",{method:"POST",headers:{...common,"Content-Type":"application/json",
+    "X-Story-Review-Model":"fixture-reviewer",...(connectionId && {"X-Story-Review-Connection":connectionId})},body:JSON.stringify(libraryStory.input)});
+  // A stale tab must never charge a new login, even if both offer the same model.
+  assert.equal((await review()).status,409);
+  const stale=await review("earlier-login");
+  assert.equal(stale.status,409);
+  assert.equal((await stale.json()).code,"review_connection_changed");
+  assert.equal(state.calls.some(c=>c.target.endsWith("/v1/responses")),false);
+  assert.ok(info.account.connectionId);
+  const response=await review(info.account.connectionId);assert.equal(response.status,200);const reply=await response.json();
   assert.equal(reply.editorVersion,info.editorVersion);
   assert.equal(state.accept, "text/event-stream");
   assert.equal(reply.reviewer.model,"fixture-reviewer");assert.equal(state.request.stream,true);assert.equal(state.request.store,false);
   assert.equal(state.refreshes,1);assert.match(state.request.input[0].content,/brass key/);
   assert.equal((await readArticle(libraryStory.input,async()=>reply.text)).profile.length,5);
-  state.limit=true;assert.equal((await review()).status,429);
+  state.limit=true;assert.equal((await review(info.account.connectionId)).status,429);
   assert.equal(state.calls.filter(c=>c.target.endsWith("/v1/responses")).length,2);
   await account.disconnect();assert.equal(state.revoked,"rotated-test-token");
+  state.limit=false;
+  assert.equal((await review(info.account.connectionId)).status,409);
+  await account.finish(callback(account.begin(origin+"/auth/callback",info.account.registration)));
+  const reconnected=account.status();
+  assert.equal(reconnected.registration,info.account.registration);
+  assert.notEqual(reconnected.connectionId,info.account.connectionId);
+  assert.equal((await review(info.account.connectionId)).status,409);
+  assert.equal(state.calls.filter(c=>c.target.endsWith("/v1/responses")).length,2);
+  assert.equal((await review(reconnected.connectionId)).status,200);
+  assert.equal(state.calls.filter(c=>c.target.endsWith("/v1/responses")).length,3);
+  await account.disconnect();
+});
+
+test("disconnect during renewal immediately ends plan use and revokes the renewed grant",async t=>{
+  const {account,state,callback}=await fixture(t);
+  await account.finish(callback(account.begin(local)));
+  const later=Date.now()+590000;
+  t.mock.method(Date,"now",()=>later);
+  state.renewal=Promise.withResolvers();
+  const choice={model:"fixture-reviewer",connectionId:account.status().connectionId};
+  const job={systemPrompt:"Check the source",userPrompt:libraryStory.input.draft};
+  const pending=account.review(choice,job);
+  assert.equal(state.refreshes,1);
+  const leaving=account.disconnect();
+  const interim=account.status();
+  state.renewal.resolve();
+  const [review,exit]=await Promise.allSettled([pending,leaving]);
+  assert.equal(interim.connected,false);
+  assert.equal(interim.sharing,false);
+  assert.equal(review.status,"rejected");
+  assert.equal(review.reason.code,"review_connection_changed");
+  assert.equal(exit.status,"fulfilled");
+  assert.equal(state.calls.some(c=>c.target.endsWith("/v1/responses")),false);
+  assert.equal(state.revoked,"rotated-test-token");
+});
+
+test("declining ChatGPT access never starts a reading or offers models",async t=>{
+  const {account,state,callback}=await fixture(t);
+  const refusal=callback(account.begin(local));
+  refusal.delete("code");
+  refusal.set("error","access_denied");
+  await assert.rejects(account.finish(refusal),/did not authorize/);
+  assert.equal(account.status().connected,false);
+  assert.equal(account.status().pendingUntil,null);
+  assert.deepEqual(account.status().models,[]);
+  assert.deepEqual(state.calls,[]);
 });
 
 test("partial streams never become completed editorial reports",async()=>{

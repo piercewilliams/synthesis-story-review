@@ -10,6 +10,22 @@ const address="https://editor.example.test/api/review";
 const post=()=>new Request(address,{method:"POST",headers:{"Content-Type":"application/json","X-Turnstile-Token":"fictional-token"},body:JSON.stringify({draft:"The footbridge on Mill Street opens at noon."})});
 const providerError=code=>Response.json({error:{code,type:"insufficient_quota",message:"An internal account reference that must not reach the reader."}},{status:429});
 
+test("a personal plan request never spends the sponsored allowance",async()=>{
+  const calls=[];
+  const settings={provider:"openai",model:"test-reviewer",reserve:()=>{calls.push("reserve");return true;},
+    generate:()=>{calls.push("generate");return "saved answer";}};
+  for (const header of ["X-Story-Review-Connection","X-Story-Review-Model"]) {
+    const request=post();
+    request.headers.set(header,"personal-choice");
+    const response=await sponsoredReview(request,settings);
+    assert.equal(response.status,409);
+    assert.equal((await response.json()).code,"review_connection_changed");
+    assert.deepEqual(calls,[]);
+  }
+  assert.equal((await sponsoredReview(post(),settings)).status,200);
+  assert.deepEqual(calls,["reserve","generate"]);
+});
+
 test("an identified sponsor spending limit gives a different result from brief model congestion",async()=>{
   for (const [provider,error,expected] of [
     ["openai","api_key_spend_limit_exceeded","sponsor_funding_paused"],

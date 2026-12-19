@@ -75,6 +75,9 @@ export async function generateReading(settings, job, signal) {
 
 export async function sponsoredReview(request, settings) {
   if (request.method !== "POST") return json({error:"Use POST to review a draft."},405);
+  // A request addressed to a personal plan must never consume a site's allowance.
+  if (request.headers.has("X-Story-Review-Connection") || request.headers.has("X-Story-Review-Model"))
+    return json({code:"review_connection_changed",error:"Check your review option before sending this draft."},409);
   if (!settings || (!settings.key && !settings.generate) || !settings.reserve) return json({error:"Sponsored review is unavailable."},503);
   let input;
   try { input = await readArticleInput(request); }

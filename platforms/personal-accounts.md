@@ -17,6 +17,8 @@ node hosting/personal-editor.mjs
 3. When the confirmation appears, return to your draft. **Check connection** shows the connected account and available review models. Choose a model, add the article and any reporting, then choose **Review my draft**.
 4. Read the five ratings and the passages behind them. **Manage usage in ChatGPT** opens OpenAI’s usage controls. **Disconnect** signs out locally and requests revocation. To switch accounts, disconnect and choose **Connect ChatGPT** again. A plan limit leaves the draft in the editor.
 
+If the account changes in another tab or your model disappears before the review starts, Story Review stops. Your draft and reporting stay in the editor. Choose **Check connection**, confirm the account and select a model before choosing **Review my draft** again. A failed plan review never switches to sponsored funds.
+
 The local process listens on the loopback interface. A private, single-use launch link opens a browser session. It records the installation identifier and account registration in the user’s home directory. The process holds access and refresh tokens in memory. Restarting the process requires signing in again. Review requests go to OpenAI’s documented Responses API with storage disabled for the request. OpenAI’s own policies govern its handling of submitted material. Story Review has no access to previous ChatGPT conversations. [OpenAI’s plan-usage guide](https://developers.openai.com/siwc/token-sharing-open-source/) · [Account and usage controls](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions)
 
 ## On a public website or a shared installation

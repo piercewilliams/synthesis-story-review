@@ -88,6 +88,61 @@ test("a normal browser tab starts personal sign-in in place and leaves the origi
   assert.equal(await draft.locator("#source-text").inputValue(),libraryStory.input.source.text);
 });
 
+test("a ChatGPT plan review waits for the writer when the connection or model changes", async t => {
+  const phone = process.env.STORY_REVIEW_TEST_BROWSER === "webkit";
+  const {browser,url} = await openSite(t,{},phone ? webkit : chromium);
+  const models = [{id:"first-model",label:"First model"},{id:"chosen-model",label:"Chosen model"}];
+  const account = {connected:true,sharing:true,connectionId:"first-login",label:"Fixture reader",models};
+  const plan = {installation:"personal-chatgpt",provider:"OpenAI",maxCharacters:48000,account};
+  const {draft,source} = libraryStory.input;
+  for (const [scenario, next] of [
+    ["model removed",{...plan,account:{...account,models:models.slice(0,1)}}],
+    ["new login",{...plan,account:{...account,connectionId:"second-login"}}],
+    ["permission withdrawn",{...plan,account:{...account,sharing:false,models:[]}}],
+    ["unreachable connection",null],
+    ["sponsored route",{installation:"public",provider:"OpenAI",maxCharacters:48000,allowance:{limit:10,remaining:7}}]
+  ]) await t.test(scenario,async()=>{
+    const page=await browser.newPage(phone ? devices["iPhone 13"] : {viewport:{width:1280,height:900}});
+    page.setDefaultTimeout(6000);
+    const posts=[];
+    let current=plan;
+    await page.route("**/api/review**",route=>{
+      const req=route.request();
+      if(req.method()==="GET") return current ? route.fulfill({json:current}) : route.fulfill({status:503});
+      const headers=req.headers();
+      posts.push({model:headers["x-story-review-model"],connection:headers["x-story-review-connection"],input:req.postDataJSON()});
+      return route.fulfill({json:{text:JSON.stringify(libraryStory.reply),reviewer:{provider:"openai",model:headers["x-story-review-model"]}}});
+    });
+    await page.goto(url);
+    const choice=page.getByLabel("Review model",{exact:true});
+    await choice.selectOption("chosen-model");
+    await page.locator("#content").fill(draft);
+    await page.locator("#source-name").fill(source.name);
+    await page.locator("#source-text").fill(source.text);
+    current=next;
+    await page.locator("#analyze-button").click();
+    await page.locator("#result-section").waitFor();
+    assert.deepEqual(posts.map(p=>p.model),[], "The selected review must stop before sending the story");
+    assert.match(await page.locator("#review-summary").innerText(),/didn’t send/i);
+    assert.equal(await page.locator("#retry-review").isVisible(),false);
+    assert.equal(await page.locator("#content").inputValue(),draft);
+    assert.equal(await page.locator("#source-name").inputValue(),source.name);
+    assert.equal(await page.locator("#source-text").inputValue(),source.text);
+    if (scenario==="model removed") {
+      await choice.selectOption("first-model");
+      await page.locator("#analyze-button").click();
+      await page.locator("#reading-reviewer").filter({hasText:"first-model"}).waitFor();
+      assert.equal(await page.locator(".quality-row").count(),5);
+      assert.equal(posts.length,1);
+      assert.equal(posts[0].model,"first-model");
+      assert.equal(posts[0].connection,"first-login");
+      assert.equal(posts[0].input.draft,draft);
+      assert.deepEqual(posts[0].input.source,source);
+    }
+    await page.close();
+  });
+});
+
 test("a reporter can take the library story to a personal chat and return five ratings without a sponsored call", async t => {
   const {browser,url}=await openSite(t);
   const page=await browser.newPage();

@@ -45,6 +45,10 @@ const reviewUrl = new URL("api/review", import.meta.url);
 let reviewerRoute = null;
 const routePauses = new Map();
 const reviewerChanged = "That reviewer is no longer available. Check the reviewer shown beside your draft before trying again.";
+const connectionChanged = "The editor couldn’t confirm the same account and reviewer. It didn’t send your draft for review. Check the review option above your draft before trying again.";
+function connectionError() {
+  return Object.assign(new Error(connectionChanged),{code:"review_connection_changed"});
+}
 
 function sameRoute(a,b) {
   return a?.id === b?.id && a?.provider === b?.provider && a?.model === b?.model;
@@ -101,6 +105,7 @@ async function refreshSponsor() {
       sponsor = config;
       return config;
     } catch (error) {
+      if (sponsor?.installation === "personal-chatgpt") throw connectionError();
       if (!sponsor || reviewerRoute) throw error;
       sponsor = {...sponsor, allowance:undefined, history:undefined};
       return sponsor;
@@ -453,7 +458,7 @@ function updateReviewRoute() {
     return;
   }
   if(currentTier === "hosted" && sponsor?.installation === "personal-chatgpt") {
-    const selected=$("chatgpt-model").selectedOptions[0]?.textContent;
+    const selected=$("chatgpt-model").value && $("chatgpt-model").selectedOptions[0]?.textContent;
     el.route.textContent="A review sends your draft and reporting to OpenAI"+(selected ? " ("+selected+")" : "")+" using your ChatGPT plan.";
     return;
   }
@@ -717,8 +722,15 @@ async function runAnalysis(kind) {
   const tier = currentTier;
   const requestedRoute = reviewerRoute;
   const personal = tier === "hosted" && sponsor?.installation === "personal-chatgpt";
-  if(personal && (!sponsor.account?.sharing || !$("chatgpt-model").value)) {
-    if (sponsor.account?.sharing) {
+  const plan = personal ? {connectionId:sponsor.account?.connectionId,model:$("chatgpt-model").value} : null;
+  if(personal && (!sponsor.account?.sharing || !plan.connectionId || !plan.model)) {
+    if (sponsor.account?.sharing && !plan.connectionId) {
+      $("chatgpt-check").focus();
+      setStatus("Check your connection before using your ChatGPT plan.");
+    } else if (sponsor.account?.sharing && sponsor.account.models.length) {
+      $("chatgpt-model").focus();
+      setStatus("Choose a review model for your ChatGPT plan.");
+    } else if (sponsor.account?.sharing) {
       $("chatgpt-reload-models").focus();
       setStatus("Choose Refresh models to see which reviewers your ChatGPT account offers.");
     } else {
@@ -787,6 +799,10 @@ async function runAnalysis(kind) {
       if (!publisher && tier === "byok") return analyze(request);
       const config = await refreshSponsor();
       run.signal.throwIfAborted();
+      // Refresh can change both the signed-in account and the available model list.
+      if (personal !== (config.installation === "personal-chatgpt") ||
+          (plan && (!config.account?.sharing || config.account.connectionId !== plan.connectionId ||
+            !config.account.models.some(row=>row.id===plan.model)))) throw connectionError();
       if (!sameRoute(requestedRoute,reviewerRoute)) throw Object.assign(new Error(reviewerChanged),{code:"reviewer_unavailable"});
       if (publisher && (articleIntake.publisher !== publisher || tier !== "hosted" || articleIntake.reviewRestriction())) {
         throw Object.assign(new Error("The installation cannot review this edition."),{code:"publisher_reviewer_denied"});
@@ -817,11 +833,14 @@ async function runAnalysis(kind) {
       }
       sentSponsoredReview = true;
       const headers = {"Content-Type":"application/json","X-Turnstile-Token":token};
-      if (personal) headers["X-Story-Review-Model"]=$("chatgpt-model").value;
+      if (plan) {
+        headers["X-Story-Review-Model"]=plan.model;
+        headers["X-Story-Review-Connection"]=plan.connectionId;
+      }
       if (publisher) headers["X-SlopCheck-Article-Source"] = publisher.receipt;
       const target = requestedRoute ? new URL("api/review/" + requestedRoute.id, import.meta.url) : reviewUrl;
       const response = await fetch(target,{method:"POST",signal:run.signal,headers,body:JSON.stringify(input),
-        ...(requestedRoute ? {redirect:"error"} : {})});
+        ...(requestedRoute || plan ? {redirect:"error"} : {})});
       if (!response.ok) {
         const failure = new Error("The sponsored review could not finish.");
         failure.status = response.status;
@@ -834,7 +853,8 @@ async function runAnalysis(kind) {
       const answer = await response.json();
       reviewer = answer.reviewer || null;
       reviewVersion = typeof answer.editorVersion === "string" ? answer.editorVersion : null;
-      if (requestedRoute && (reviewer?.provider !== requestedRoute.provider || reviewer?.model !== requestedRoute.model)) {
+      const expected = plan ? {provider:"openai",model:plan.model} : requestedRoute;
+      if (expected && (reviewer?.provider !== expected.provider || reviewer?.model !== expected.model)) {
         throw Object.assign(new Error("Unexpected reviewer."),{code:"reviewer_mismatch"});
       }
       if (!publisher && config.installation === "self-hosted" && config.history?.enabled === true) {
@@ -949,6 +969,7 @@ async function runAnalysis(kind) {
     if (kind === "writing") {
       if (publisher && articleIntake.refusePublisherReview(error.code)) return;
       let notice = "The service couldn’t complete the reading. Try again in a moment.";
+      if (error.code === "review_connection_changed") notice = connectionChanged;
       if (error.code === "reviewer_unavailable") notice = reviewerChanged;
       if (error.code === "reviewer_mismatch") notice = "The service named a different reviewer in its response. Check with your site operator before sending another draft.";
       if (error.code === "invalid_provider_review") notice = "The reviewer couldn’t return five ratings matched to your draft. We didn’t send it again or switch reviewers.";
@@ -981,7 +1002,7 @@ async function runAnalysis(kind) {
       el.summary.textContent = notice + " Your draft is still in this tab.";
       if (prior) el.result.append(revisionComparison(prior.changes ?? [prior.change], [], null, null, () => restoreEarlierRevision(prior)));
       el.retryButton.hidden = tier === "hosted" &&
-        ["daily_allowance_exhausted","sponsor_funding_paused"].includes(error.code);
+        ["daily_allowance_exhausted","sponsor_funding_paused","review_connection_changed"].includes(error.code);
       el.resultHeading.focus();
     } else {
       setStatus(error.message || "The detailed report could not finish.", true);
