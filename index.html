@@ -26,18 +26,45 @@
   </header>
 
   <main id="main" class="container editor-main">
-    <p class="editor-deck">Get a second read on a draft or a published story. See what to change, what to keep and which claims need more reporting.</p>
+    <div class="editor-welcome">
+      <div>
+        <h2>A <em>second read</em> for your story.</h2>
+        <p class="editor-deck">Get AI feedback on a draft or a published story. See what to change, what to keep and which claims need more reporting.</p>
+      </div>
+      <svg class="margin-art" viewBox="0 0 208 128" fill="none" aria-hidden="true" focusable="false">
+        <path d="M22 104C9 77 25 31 73 26c23-2 49 8 66 4 30-6 52 13 47 39-6 30-46 51-101 48-27-1-52 2-63-13Z" fill="#dfeae1"/>
+        <g stroke="#28594c" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+          <path d="m45 22 72-14 17 99-72 12Z" fill="#f5e7c4"/>
+          <path d="m60 13 81 5-8 101-81-6Z" fill="#fffef9"/>
+          <path d="m75 33 42 3m-43 11 52 4m-52 4 43 3m-45 12 50 3m-51 6 28 2m-29 14 47 3" stroke-width="2.2"/>
+          <path d="m73 34 29 2" stroke-width="4"/>
+          <path d="M65 60q26 5 58 2m-23 27q9-7 21-4" stroke="#b35432" stroke-width="2.5"/>
+          <path d="m26 62 7 6 15-20m6 23Q40 79 29 77" stroke-width="2.7"/>
+          <g transform="rotate(35 155 61)">
+            <path d="M148 8q8-3 15 0v83l-7.5 19L148 91Z" fill="#efbf61"/>
+            <path d="M148 8q8-3 15 0v12h-15Z" fill="#f8d5be"/>
+            <path d="M148 19h15v8h-15Z" fill="#fffbef"/>
+            <path d="M148 91q3-4 5 0 3-4 6 0 1-4 4 0l-7.5 19Z" fill="#fff7df"/>
+            <path d="M153 27v63m6-63v63m-6 13 2.5 7 2.5-7Z"/>
+            <path d="m153 103 2.5 7 2.5-7Z" fill="#28594c"/>
+          </g>
+          <path d="M149 109q33-1 43-23m-10 5 11-6-1 11"/>
+        </g>
+      </svg>
+    </div>
 
     <section class="draft-panel" aria-labelledby="analyze-heading">
-      <h2 id="analyze-heading"><label for="content">Your draft</label></h2>
-      <div class="review-availability" id="review-availability">
-        <p id="allowance-summary" role="status" tabindex="-1">Checking today’s review availability…</p>
-        <div id="allowance-options" hidden>
-          <p id="allowance-detail"></p>
-          <p id="allowance-alternatives"><a href="tutorial.html#practice" target="_blank" rel="noopener">Try a saved review</a>,
-            <button type="button" class="link-button" id="allowance-own-key">use your own provider key</button>, or
-            <a href="developers.html#install" target="_blank" rel="noopener">run the open-source editor yourself</a>.</p>
-          <button type="button" class="link-button" id="check-allowance">Check availability again</button>
+      <div class="draft-heading">
+        <h2 id="analyze-heading"><label for="content">Your draft</label></h2>
+        <div class="review-availability" id="review-availability">
+          <p id="allowance-summary" role="status" tabindex="-1">Checking today’s review availability…</p>
+          <div id="allowance-options" hidden>
+            <p id="allowance-detail"></p>
+            <p id="allowance-alternatives"><a href="tutorial.html#practice" target="_blank" rel="noopener">Try a saved review</a>,
+              <button type="button" class="link-button" id="allowance-own-key">use your own provider key</button>, or
+              <a href="developers.html#install" target="_blank" rel="noopener">run the open-source editor yourself</a>.</p>
+            <button type="button" class="link-button" id="check-allowance">Check availability again</button>
+          </div>
         </div>
       </div>
       <section id="link-recovery" class="import-preview link-recovery" aria-labelledby="link-recovery-title" hidden>
@@ -281,7 +308,10 @@
       <p>If you have a question about how a draft was written, the <a href="estimate.html">optional AI-drafting estimate</a> explains what the text can suggest and shows whether this installation has a suitable reference.</p>
     </details>
     <p><a href="provenance.html">Check how a draft was made</a> to record the writer’s account or inspect evidence about a specific version.</p>
-    <p id="wordpress"><strong>Writing in WordPress?</strong> <a href="https://wordpress.org/plugins/synthesis-story-review/?preview=1" target="_blank" rel="noopener noreferrer">Try the library story in WordPress</a> or <a href="https://wordpress.org/plugins/synthesis-story-review/" target="_blank" rel="noopener noreferrer">get the plugin</a>. The example opens in a new tab with a saved review. Your draft stays here.</p>
+    <aside id="wordpress" aria-labelledby="wordpress-title">
+      <h3 id="wordpress-title">Writing in WordPress?</h3>
+      <p>Compare a claim with your reporting and revise the passage inside your post. <a href="https://wordpress.org/plugins/synthesis-story-review/?preview=1" target="_blank" rel="noopener noreferrer">Try the library story in WordPress</a> with a saved review. Your draft stays in this tab.</p>
+    </aside>
     <details class="review-options install-paths">
       <summary>Other ways to use Synthesis Story Review</summary>
       <p class="install-intro">The web editor gives you the chart and lets you edit or keep a passage. A chat gives you a written response. You can also bring a published article into the editor from your browser or phone.</p>
@@ -326,10 +356,24 @@
   </main>
 
   <footer class="site-footer">
-    <div class="container">
-      <p>Made by Rajiv Pant. Explore <a href="https://synthesiswork.org/writing/">synthesis writing</a> and the <a href="https://synthesiswork.org/">synthesis work system</a>.</p>
-      <p><a href="faq.html" target="_blank" rel="noopener" aria-label="FAQ (opens in a new tab)">FAQ</a> · <a href="developers.html">For developers</a> · <a href="https://github.com/synthesisengineering/synthesis-story-review">Source code</a> · <a href="LICENSE">MIT license</a> · <a href="https://github.com/sponsors/rajivpant" target="_blank" rel="noopener">Support the free review</a></p>
-      <p class="version">Open-source editorial review.</p>
+    <div class="bar-inner">
+      <div class="footer-credit">
+        <strong>Synthesis Story Review</strong>
+        <p>An open-source editorial tool by Rajiv Pant.</p>
+        <p>Part of <a href="https://synthesiswork.org/writing/" target="_blank" rel="noopener noreferrer">synthesis writing</a> and the <a href="https://synthesiswork.org/" target="_blank" rel="noopener noreferrer">synthesis work system</a>.</p>
+      </div>
+      <nav aria-label="Help and integrations">
+        <strong>Using Story Review</strong>
+        <a href="faq.html" target="_blank" rel="noopener" aria-label="FAQ (opens in a new tab)">FAQ</a>
+        <a href="https://wordpress.org/plugins/synthesis-story-review/" target="_blank" rel="noopener noreferrer">WordPress plugin</a>
+        <a href="developers.html" target="_blank" rel="noopener">For developers</a>
+      </nav>
+      <nav aria-label="Open source">
+        <strong>Project</strong>
+        <a href="https://github.com/synthesisengineering/synthesis-story-review" target="_blank" rel="noopener noreferrer">Source code</a>
+        <a href="LICENSE" target="_blank" rel="noopener">MIT license</a>
+        <a href="https://github.com/sponsors/rajivpant" target="_blank" rel="noopener noreferrer">Support the free review</a>
+      </nav>
     </div>
   </footer>
 

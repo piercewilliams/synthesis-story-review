@@ -79,7 +79,10 @@ export function renderInstallation(html, installation, identity) {
     const marker = "<!-- installation-owner -->";
     if (!html.includes(marker)) throw new Error("Missing editor header.");
     const text = escapeText(identity.version);
-    html = html.replace(marker, () => '<p class="editor-identity">' + text + '</p>' + marker)
+    // Let a phone wrap between the edition, build and plugin list. The text
+    // copied into a review must still identify the exact same installation.
+    const stamp = text.replace(/ · (v[\d.]+ · build [a-f0-9]{10}) · /, " · <span>$1</span> · ");
+    html = html.replace(marker, () => '<p class="editor-identity">' + stamp + '</p>' + marker)
       .replace("<!-- editor-details -->", () => '<section class="editor-details" aria-label="About this installation">' +
         '<h3>About this installation</h3><p>Synthesis Story Review · ' + text + '</p><p>' + identity.help + '</p></section>');
   }

@@ -37,6 +37,10 @@ test("the editor and each guide identify the installed plugins without opening a
       const stamp = page.locator("header .editor-identity");
       assert.ok(await stamp.isVisible(),file);
       assert.equal(await stamp.innerText(),identity.version,file);
+      assert.equal(await stamp.textContent(),identity.version,file);
+      const build=stamp.locator("span").filter({hasText:/build [a-f0-9]{10}/});
+      assert.equal(await build.count(),1,file);
+      assert.ok(await build.evaluate(el=>el.offsetHeight<=Math.ceil(parseFloat(getComputedStyle(el).lineHeight))),file);
       assert.ok(await stamp.evaluate(node => node.scrollWidth <= node.clientWidth && node.getBoundingClientRect().right <= innerWidth), file);
       const overhang = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
       assert.ok(overhang <= 1, file + " extends past the viewport by " + overhang + "px");
