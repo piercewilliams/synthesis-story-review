@@ -5,12 +5,15 @@ import { once } from "node:events";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer as httpServer } from "node:http";
 import { createServer as httpsServer } from "node:https";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { readArticle } from "../article-review.mjs";
 import { libraryStory } from "../library-reading.mjs";
+
+const {parseHTML} = createRequire(new URL("../article-input/package.json", import.meta.url))("linkedom");
 
 async function listen(t, server) {
   const ready = once(server,"listening");
@@ -133,8 +136,11 @@ test("the installed editor previews an edition over trusted TLS and rechecks it 
   assert.deepEqual(settings.publisherSources,{configured:true});
   const editor = await (await fetch(base+"/")).text();
   assert.match(settings.editorVersion,/Installed site · v\d{4}\.\d+\.\d+ · build [0-9a-f]{10} · Publisher plugins: desk v1\.0\.0, staff v1\.0\.0/);
-  assert.ok(editor.split("</header>")[0].includes(settings.editorVersion));
-  assert.ok(editor.split('id="review-settings"')[1].includes(settings.editorVersion));
+  // The header groups the build in a span so it can wrap as a unit on a phone.
+  const {document} = parseHTML(editor);
+  assert.equal(document.querySelector("header .editor-identity").textContent,settings.editorVersion);
+  assert.equal(document.querySelector("#review-settings .editor-details p").textContent,
+    "Synthesis Story Review · " + settings.editorVersion);
   assert.ok(!editor.includes(credential) && !editor.includes(route.endpoint));
   assert.deepEqual(settings.reviewer,reviewer);
   assert.equal(requests.length,0);
