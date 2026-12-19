@@ -10,6 +10,8 @@ Synthesis Story Review gives you an AI-assisted second read of a draft or publis
 
 ## Installing the plugin
 
+Check [which WordPress and PHP versions passed the 0.3.3 installation tests](compatibility-0.3.3.md). The guide includes a short exercise for verifying your site's connection with a fictional post.
+
 On WordPress 7.0 or later, choose **Plugins → Add Plugin**, search for [Synthesis Story Review](https://wordpress.org/plugins/synthesis-story-review/), then choose **Install Now** and **Activate**. The plugin starts in practice mode.
 
 To build from source, use Python 3 and Bun or Node 22.13+ from the repository root. Upload the resulting ZIP under **Plugins → Add Plugin**.
