@@ -3,7 +3,7 @@ Tags: block editor, editing, journalism, fact checking
 Requires at least: 7.0
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 0.3.5
+Stable tag: 0.3.6
 License: MIT
 License URI: https://opensource.org/license/mit
 
@@ -41,6 +41,9 @@ The tab holds review notes. Applying a passage edit changes ordinary WordPress d
 The administrator selects the provider. For provider terms and data handling, consult the selected service, for example [OpenAI terms](https://openai.com/policies/services-agreement/) and [privacy](https://openai.com/policies/privacy-policy/), [Anthropic terms](https://www.anthropic.com/legal/commercial-terms) and [privacy](https://www.anthropic.com/legal/privacy), or [Google API terms](https://ai.google.dev/gemini-api/terms) and [privacy](https://policies.google.com/privacy). A publisher operating its own service supplies the retention notice displayed to its writers.
 
 == Frequently Asked Questions ==
+
+= How do I reach a passage with the keyboard? =
+When the first heading in your editing plan has focus, press Shift+Tab to show the shortcuts. Press it once for what still needs checking, twice for what to keep or three times for what to change. Press Enter to reach the section, then Tab to reach its first control. Moving between sections leaves your wording and decisions alone.
 
 = Can the reviewer see a photo or play a video? =
 
@@ -87,6 +90,9 @@ You can read the finding and copy it. Automatic editing requires a current, edit
 The plugin shares its editorial rubric, source checks and review interface with the [open-source project](https://github.com/synthesisengineering/synthesis-story-review). The source and reproducible build are under integrations/wordpress.
 
 == Changelog ==
+
+= 0.3.6 =
+* Use the keyboard to go straight to a passage to change, a detail to keep or a claim to check.
 
 = 0.3.5 =
 * See the claim and the reporting side by side, who could fill a gap and how the answer could change your story.
