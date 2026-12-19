@@ -26,6 +26,10 @@ The release builder copies the standalone review renderer and its dependencies a
 
 The block adapter maps story offsets to Gutenberg client IDs. Text changes use WordPress rich-text operations so links and inline emphasis stay attached. If the block is shared, locked or different from the reviewed copy, the reporter can copy the finding and edit manually. An accepted change participates in ordinary WordPress autosave. Story Review does not call Save, Update or Publish.
 
+## Identify the reviewer
+
+The panel shows the installed plugin version and the connection this post can use. The library example identifies its saved reading. Beside the scores, check the model and review engine version that produced the reading. A publisher’s service may run a different engine. If the service omits its version, the panel says it’s unavailable.
+
 ## See which words the reviewer will read
 
 Choose **Whole story** or **Selected block and its contents**. Under **Reading scope**, **Preview the story text** shows the current words, including unsaved changes. Select another block to check a different excerpt.

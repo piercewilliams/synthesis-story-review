@@ -1,5 +1,5 @@
 import {articleRequest,genres,readArticle} from "../engine/article-review.mjs";
-import {reviewInput,rubricVersion} from "../engine/review-contract.mjs";
+import {reviewEngineVersion,reviewInput,rubricVersion} from "../engine/review-contract.mjs";
 import {copyControl,showArticle} from "../engine/article-view.mjs";
 import {reporterFeedback} from "../engine/writer-view.mjs";
 import {changedReviewConditions} from "../engine/article-edits.mjs";
@@ -85,6 +85,25 @@ function standaloneEditor() {
     " ",node("span","Opens the public editor in a new tab. Your work stays here."));
   return note;
 }
+function pluginIdentity(example) {
+  const mode=example ? "Saved example" : !config.enabled || config.mode==="demo"
+    ? "Practice only" : config.mode==="private" ? "Publisher service" : "WordPress AI";
+  const line=node("p",null,"story-version");
+  line.textContent=translate("WordPress plugin")+" v"+config.version+" · "+translate(mode);
+  return line;
+}
+function readingIdentity(current) {
+  // A remote review can come from a different release. Label only the version it reported.
+  const engine=current.engineVersion;
+  const label=current.bridge
+    ? [current.reviewer?.provider,current.reviewer?.model].filter(Boolean).join(" · ")
+    : translate("Saved reading");
+  const line=node("p",null,"reading-identity");
+  const version=typeof engine==="string" && /^\d+(?:\.\d+)+$/u.test(engine)
+    ? translate("Review engine")+" v"+engine : translate("Review engine version unavailable");
+  line.textContent=[label,version,translate("Plugin")+" v"+config.version].filter(Boolean).join(" · ");
+  return line;
+}
 function about(parent) {
   const box=details("About the review");
   const note=node("p");
@@ -145,6 +164,8 @@ function showReading(host,current,{prior,restore,reread,onEdit,kept=[],storyCopy
     }} : null,
     reviewAgain:reread ? ()=>reread(current,notice) : null
   });
+  const title=body.querySelector(".draft-score-summary h3");
+  if (title) title.after(readingIdentity(current));
   host.append(notice,feedback.panel,feedback.dialog);
   return current;
 }
@@ -166,7 +187,7 @@ async function practice(host) {
     if (!reply.ok) throw new Error();
     const saved=await reply.json();
     const example=async({input,review})=>({input,reading:await serviceReading(input,review),reviewer:review.reviewer,
-      fingerprint:review.fingerprint,rubric:review.rubricVersion});
+      fingerprint:review.fingerprint,rubric:review.rubricVersion,engineVersion:review.engineVersion});
     original=await example(saved);
     revised=await example(saved.revision);
   } catch {
@@ -174,7 +195,7 @@ async function practice(host) {
     message.setAttribute("role","alert");host.append(message);return;
   }
   const heading=node("h1","Thursday after six");
-  host.append(node("p","Synthesis Story Review · Practice","eyebrow"),heading,
+  host.append(node("p","Synthesis Story Review · Practice","eyebrow"),pluginIdentity(true),heading,
     node("p","Story Review uses AI to suggest edits and check claims against your reporting. You choose what to change. In this saved example, does the gate log prove twice as many people came?","intro"));
   if (config.practice) host.append(standaloneEditor());
   const records=details("Read the gate log and board notice");
@@ -284,7 +305,7 @@ function mountEditor(host,postId,wp) {
     sample.scrollIntoView({block:"start"});
   });
   const sample=node("section",null,"practice-inline"); sample.hidden=true; tryIt.setAttribute("aria-expanded","false");
-  main.append(title,intro,tryIt,sample);
+  main.append(title,pluginIdentity(false),intro,tryIt,sample);
   if (config.mode==="demo" || !config.enabled) {
     main.append(node("p","Live reviews are off for this account. The library example is ready to use."));
     if (config.adminUrl) main.append(link("Review connection settings",config.adminUrl));
@@ -500,6 +521,7 @@ function mountEditor(host,postId,wp) {
       if (!previous.bridge.matches()) throw new Error("The post changed during the review. Your latest edits are still in place. Run a new review for the current post.");
       const reviewer=data.mode==="native" ? {provider:data.provider,model:data.model} : data.review?.reviewer;
       display({input,snapshot,selection,reading,reviewer,bridge:previous.bridge,
+        engineVersion:data.mode==="native" ? reviewEngineVersion : data.review?.engineVersion,
         fingerprint:data.review?.fingerprint,rubric:data.review?.rubricVersion},previous.prior,previous.kept);
       status.textContent=(reviewer?.model ? "Reviewed with "+reviewer.model+". " : "Review ready. ")+"Select a passage to try an edit in the open post.";
       run.textContent=translate("Run review");

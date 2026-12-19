@@ -9,6 +9,8 @@ import {fileURLToPath} from "node:url";
 import {promisify} from "node:util";
 import {chromium, webkit, devices} from "playwright-core";
 import {libraryTrial} from "../../library-reading.mjs";
+import {reviewEngineVersion,serializeReview} from "../../review-contract.mjs";
+import {readArticle} from "../../article-review.mjs";
 
 const button=(root,name)=>root.getByRole("button",{name,exact:true});
 const origin="https://wordpress.example.test";
@@ -21,7 +23,7 @@ const shell='<!doctype html><meta name="viewport" content="width=device-width, i
   '<script>window.wp={i18n:{__:text=>text}};window.synthesisStoryReview={base:location.origin+"/",version:"test",practice:true};</script>'+
   '<script type="module" src="/assets/editor.mjs"></script>';
 
-async function withInstalledEditor(t,exercise,{post=false}={}) {
+async function withInstalledEditor(t,exercise,{post=false,mode="private"}={}) {
   const dir=await mkdtemp(join(tmpdir(),"story-review-browser-"));
   t.after(()=>rm(dir,{recursive:true,force:true}));
   const builder=fileURLToPath(new URL("../../integrations/wordpress/build.mjs",import.meta.url));
@@ -33,7 +35,7 @@ async function withInstalledEditor(t,exercise,{post=false}={}) {
     const unexpected=[];
     page.setDefaultTimeout(5000);
     page.on("pageerror",error=>unexpected.push(error.message));
-    if (post) await page.addInitScript(editorFixture,libraryTrial.input.draft);
+    if (post) await page.addInitScript(editorFixture,{draft:libraryTrial.input.draft,mode});
     await page.route("**/*",async route=>{
       const url=new URL(route.request().url());
       if (url.origin===origin && route.request().method()==="GET") {
@@ -56,6 +58,15 @@ test("the installed WordPress editor compares only the saved lead and keeps the 
     const plan=page.getByRole("region",{name:"Your editing plan"});
     const publicEditor=page.getByRole("link",{name:"Try Story Review without WordPress",exact:true});
     await plan.waitFor();
+    const label=page.locator(".workspace > .story-version");
+    assert.equal(await label.count(),1);
+    assert.match(await label.innerText(),/WordPress plugin vtest/);
+    assert.match(await label.innerText(),/Saved example/);
+    const byline=plan.locator(".reading-identity");
+    assert.equal(await byline.count(),1);
+    assert.ok((await byline.innerText()).includes("Review engine v"+reviewEngineVersion));
+    assert.match(await byline.innerText(),/Saved reading/);
+    assert.ok(await label.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
     assert.equal(await publicEditor.isVisible(),true);
     assert.equal(await publicEditor.getAttribute("href"),"https://storyreview.synthesiswork.org/");
     assert.equal(await publicEditor.getAttribute("target"),"_blank");
@@ -112,7 +123,7 @@ test("the installed WordPress editor compares only the saved lead and keeps the 
 // REST body before returning a connection error, including on a private retry.
 const postShell=shell.slice(0,shell.indexOf('<div class="story-review-panel"'))+
   '<div id="post-panel"></div></div></div><script type="module" src="/assets/editor.mjs"></script>';
-function editorFixture(draft) {
+function editorFixture({draft,mode}) {
   let tree=draft.split("\n\n").map((content,i)=>({name:"core/paragraph",clientId:String(i),attributes:{content}}));
   let selected=null, changed=()=>{};
   const editor={getCurrentPostId:()=>7,getEditedPostAttribute:()=>"Library"};
@@ -139,7 +150,7 @@ function editorFixture(draft) {
     window.copied.push(text);
   }}});
   window.requests=[];
-  window.synthesisStoryReview={base:location.origin+"/",version:"test",mode:"private",
+  window.synthesisStoryReview={base:location.origin+"/",version:"test",mode,
     destination:"https://newsroom.example.test",enabled:true,retention:"Local test."};
   window.wp={
     i18n:{__:text=>text},editor:{},richText:{create:({html})=>({text:html})},
@@ -154,6 +165,7 @@ function editorFixture(draft) {
         return {state:window.receiptState};
       }
       if (window.delayReply) await new Promise(resolve=>{window.finish=resolve;});
+      if (window.serviceReply) return {mode:"private",review:window.serviceReply};
       if (window.savedReply) return {mode:"native",provider:"example",model:"Saved reading",raw:window.savedReply};
       throw new Error("The connection ended.");
     }
@@ -169,6 +181,57 @@ async function openLibraryReading(page) {
   await page.locator(".component-scores button").first().waitFor();
   assert.equal(await page.locator(".component-scores button").count(),5);
 }
+
+test("WordPress keeps the plugin version and actual reviewer beside the story",async t=>{
+  await withInstalledEditor(t,async page=>{
+    await page.locator(".story-form").waitFor();
+    const label=page.locator(".workspace > .story-version");
+    assert.equal(await label.count(),1);
+    assert.match(await label.innerText(),/WordPress plugin vtest/);
+    assert.match(await label.innerText(),/WordPress AI/);
+    assert.doesNotMatch(await label.innerText(),/engine|https:|example.test/i);
+    await openLibraryReading(page);
+    const byline=page.getByRole("region",{name:"Your editing plan"}).locator(".reading-identity");
+    const original=await byline.innerText();
+    assert.match(original,/Saved reading/);
+    assert.ok(original.includes("Review engine v"+reviewEngineVersion));
+    assert.ok(original.includes("Plugin vtest"));
+    await page.evaluate(()=>window.postChanges.append(" The reporter added this later."));
+    assert.equal(await byline.innerText(),original);
+    await button(page,"Try the library example").click();
+    await page.locator(".practice-inline .reading-identity").waitFor();
+    assert.match(await page.locator(".practice-inline .story-version").innerText(),/Saved example/);
+    assert.match(await label.innerText(),/WordPress AI/);
+    assert.equal(await page.evaluate(()=>window.requests.length),1);
+  },{post:true,mode:"native"});
+});
+
+test("WordPress shows the private engine that returned the reading, even when it differs from the bundled one",async t=>{
+  await withInstalledEditor(t,async page=>{
+    assert.match(await page.locator(".workspace > .story-version").innerText(),/Publisher service/);
+    const {source}=libraryTrial.input;
+    await page.getByLabel("Name of the record").fill(source.name);
+    await page.getByLabel("Passage from the record").fill(source.text);
+    await button(page,"Run review").click();
+    const retry=button(page,"Retry this request");
+    await retry.waitFor();
+    const input=await page.evaluate(()=>window.requests[0].data.input);
+    const example=await readArticle(input,async()=>JSON.stringify(libraryTrial.reply));
+    const response=await serializeReview(input,example,{provider:"Example",model:"Desk reader",settings:{private:"do not display"}});
+    const assign=version=>page.evaluate(data=>{window.serviceReply=data;},{...response,engineVersion:version});
+    await assign("8.6");
+    await retry.click();
+    const byline=page.locator(".reading-identity");
+    await byline.waitFor();
+    assert.equal(await byline.innerText(),"Example · Desk reader · Review engine v8.6 · Plugin vtest");
+    assert.ok(await byline.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    await assign(null);
+    await button(page,"Run review").click();
+    await page.getByText(/Review engine version unavailable/).waitFor();
+    assert.equal(await byline.innerText(),"Example · Desk reader · Review engine version unavailable · Plugin vtest");
+    assert.equal(await page.evaluate(()=>window.requests.length),3);
+  },{post:true});
+});
 
 test("WordPress keyboard users reach the returned reading and get back from a passage to its score",async t=>{
   await withInstalledEditor(t,async page=>{

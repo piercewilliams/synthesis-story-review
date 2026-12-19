@@ -86,6 +86,7 @@ The plugin shares its editorial rubric, source checks and review interface with 
 == Changelog ==
 
 = 0.3.3 =
+* See your plugin version and connection in the panel. Check which model and review engine produced the scores, or see when you’re reading a saved example.
 * Check an interrupted review before sending the story again. See whether the attempt counted toward your site's allowance.
 
 = 0.3.2 =

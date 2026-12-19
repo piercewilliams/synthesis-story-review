@@ -8,6 +8,7 @@
 .workspace > h1 {font-size:clamp(2rem,5vw,3.5rem);}
 .workspace > h2 {font-size:2rem;}
 .workspace .eyebrow {color:var(--accent); font-weight:650; margin:0 0 .3rem;}
+.workspace .story-version,.workspace .draft-score-summary .reading-identity {margin:.25rem 0 .65rem;font:500 .82rem/1.45 var(--font-sans);color:var(--text-muted);overflow-wrap:anywhere;text-wrap:pretty;}
 .intro {max-width:62ch; margin:.6rem 0 .9rem; text-wrap:pretty;}
 .standalone-editor {max-width:72ch; font-size:.9rem; margin:.75rem 0; color:var(--text-muted);}
 .standalone-editor a {display:inline-block; color:var(--accent); font-weight:600; text-underline-offset:.17em; padding:.25rem 0;}
