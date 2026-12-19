@@ -174,6 +174,37 @@ test("different observation periods cannot explain why the counts changed",async
   assert.match(result.reportingDecision.followUp.question,/distinct visitors/);
   response.reportingDecision.why="A visit count cannot establish the number of people.";
   assert.equal((await run()).reportingDecision.why,response.reportingDecision.why);
+  for (const row of response.profile) {
+    row.reason="The log quantifies the impact of longer hours.";
+    row.nextStep="Use the figures to show the growth in usage.";
+  }
+  const revised=await run();
+  for (const row of revised.profile) {
+    assert.equal(row.quote,counts);
+    assert.doesNotMatch(row.reason,/quantifies the impact/);
+    assert.doesNotMatch(row.nextStep,/growth in usage/);
+    assert.match(row.nextStep,/period/);
+  }
+  response.profile[0].reason="The log cannot explain growth in usage.";
+  response.profile[0].nextStep="Check whether there was an increased crowd.";
+  const qualified=await run();
+  assert.equal(qualified.profile[0].reason,response.profile[0].reason);
+  assert.equal(qualified.profile[0].nextStep,response.profile[0].nextStep);
+});
+
+test("a suggestion to use an interview does not turn indirect speech into quoted words",async()=>{
+  const draft="The gardener locked the gate.";
+  const direction="Include Dale’s quote about meeting the neighbors.";
+  const reply={...footbridge.reply,facts:[],findings:[],structure:null,
+    plan:[{kind:"report",paragraph:1,quote:draft,direction,reason:"Explain why people come here."}],
+    profile:footbridge.reply.profile.map(p=>({...p,paragraph:1,quote:draft}))};
+  const read=text=>readArticle({draft,genre:"Feature or review",source:notes(text)},async()=>JSON.stringify(reply));
+  const indirect=await read("Jo Dale said the garden helped them meet the neighbors.");
+  assert.match(indirect.plan[0].direction,/paraphrase/i);
+  assert.match(indirect.plan[0].direction,/meeting the neighbors/);
+  assert.equal(indirect.plan[0].replacement,undefined);
+  const direct=await read("Jo Dale said, “I met the neighbors here.”");
+  assert.equal(direct.plan[0].direction,direction);
 });
 
 test("a title can keep its voice and get an optional feed line when the affected crossing is missing",async()=>{

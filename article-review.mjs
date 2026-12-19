@@ -113,6 +113,7 @@ export const editorialInstructions = [
   "For practical directions check the location, places connected and each approach separately across the draft and all records. Credit turns already supplied. Ask only about missing approaches. A meeting place or a start time alone gives no route. Consider signs, impacts, reasons, repairs or costs only when the material makes them relevant to this reader.",
   "Across all five rating explanations, advice and edits, describe each verified access feature in plain language. The absence of stairs alone cannot establish usability for a particular person or device. Claim broader suitability only to the extent the reporting establishes it. Preserve useful information without guessing unmet needs.",
   "In nonfiction, praise an observed detail for what readers can see or hear. In all five ratings, keep notes, suggested edits and reporting advice, never infer a person's feelings, motives or circumstances from an object, clothing or a gesture. Attribute any such claim to the person's words or a specific record. If it would change the story, suggest a neutral question.",
+  "Treat an interview summary as an attributed paraphrase. Use quotation marks only for verified verbatim words. Carry counting limits through each rating and edit. A larger tally over a longer period cannot by itself establish a larger crowd or the effect of a program.",
   "Respect the writer’s requested house style, including how to write times. Preserve distinctions between an ongoing program, observed events and future decisions. Keep copy suggestions about tense, clarity and detail in the editing plan or findings. Lead with the consequential reporting choice.",
   "Begin the JSON with reportingDecision. Use null if the submission supports its main point and gives readers enough to act, or this test does not apply. An absent attachment alone calls for no assignment. If a key fact appears only in the reporting, or a claim exceeds the evidence, give the writer the repair here even when the prose is strong. If the answer is missing throughout, ask for it here. Do not bury either in a rating.",
   "Use {passage:{paragraph,quote},action,why,evidence:{name,paragraph,quote},followUp:{who,question,impact}}. Give a short, exact, unique draft passage. In action tell the writer what to do first (under 160 characters). In why explain what it changes for the reader (under 200). For a fact or limit in the supplied material include evidence with the exact record name, paragraph number and a short verbatim quote. Omit evidence if no record applies. Keep useful detail. Align the editing plan and fact check with this decision.",
@@ -233,6 +234,18 @@ function mentionsName(words, name) {
   const at = words.indexOf(name);
   return at >= 0 && !/[\p{L}\p{N}-]$/u.test(words.slice(0,at)) &&
     !/^[\p{L}\p{N}-]/u.test(words.slice(at+name.length));
+}
+
+// A specific interview suggestion can survive without assuming a transcript.
+function interviewAdvice(direction, records) {
+  const account=/^(?:Include|Add|Use) ([\p{Lu}][\p{L}’-]*(?: [\p{Lu}][\p{L}’-]*){0,3})['’]s quote (about|on) (.+)$/u.exec(direction);
+  if (!account) return direction;
+  const [,name,preposition,topic]=account;
+  const remarks=records.flatMap(record=>paragraphs(record.text)).filter(line=>mentionsName(line.text,name));
+  if (remarks.length!==1 || !/\b(?:said|explained|told|reported)\b/iu.test(remarks[0].text) ||
+      /["“”]/u.test(remarks[0].text)) return direction;
+  const advice="Paraphrase what "+name+" said "+preposition+" "+topic.replace(/[.!?]?$/u,".")+" Quote only words you can verify.";
+  return advice.length<=400 ? advice : "Paraphrase the account with attribution. Quote only words you can verify.";
 }
 
 // A quote has a speaker and may also have a reporting credit. Use only
@@ -514,7 +527,9 @@ export async function readArticle(input, analyze) {
   const comparison = checkReporting ? uncheckedLeadComparison(lines, facts) : null;
   if (comparison) facts.unshift(comparison);
   if (checkReporting) facts.push(...uncheckedDecisionPromises(lines,facts,records));
-  const overstatement = (passage,words) => genre !== "Fiction or satire" && adviceLimit(passage,words,lines,facts,records);
+  const leadClaim = comparison ?? (checkReporting && uncheckedLeadComparison(lines,
+    facts.filter(f=>!["unconfirmed","fact-to-check"].includes(f.kind))));
+  const overstatement = (passage,words) => genre !== "Fiction or satire" && adviceLimit(passage,words,lines,facts,records,leadClaim);
   const overlappingFact = passage => {
     const matches = facts.filter(f => passage.start < f.end && f.start < passage.end);
     return matches.find(needsReporting) ?? matches[0];
@@ -579,6 +594,7 @@ export async function readArticle(input, analyze) {
   const plan = editorialPlan(reply.plan, lines).filter(edit => {
     if (gameFacts.some(f => f.start < edit.end && f.end > edit.start)) return false;
     const fact = overlappingFact(edit);
+    if (checkReporting && edit.kind==="report") edit.direction=interviewAdvice(edit.direction,records);
     if (edit.kind!=="move" && (fact?.subjectQuestion || (needsReporting(fact) &&
         !fact.evidence && /\b(?:conflicts? with|contradict(?:s|ed by)|discrepancy)\b/iu.test(edit.reason)))) {
       edit.kind="report";
@@ -637,7 +653,6 @@ export async function readArticle(input, analyze) {
           impact:"If the offer has a cap, put it beside the promise so readers know how much to expect."}
       },lines,records,facts,material);
     }
-    const leadClaim = comparison ?? uncheckedLeadComparison(lines,facts.filter(f=>!["unconfirmed","fact-to-check"].includes(f.kind)));
     const unsupportedCause = reportingDecision && leadClaim &&
       reportingDecision.passage.start<leadClaim.end && leadClaim.start<reportingDecision.passage.end &&
       /\b(?:higher|lower|more|less|rose|fell|increased|decreased|doubled)\s+(?:because|due to)\b[^.!?]{0,65}\b(?:window|hours|period|duration)\b/iu.test(reportingDecision.why);

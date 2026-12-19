@@ -828,7 +828,8 @@ function observationLimit(segment,passage,cited) {
   };
 }
 
-export function adviceLimit(passage,words,lines,facts,records) {
+const inferredImpact = /\b(?:(?:quantif(?:y|ies)|measur(?:e|es)|show(?:s)?) the (?:effect|impact)|(?:growth|increase|rise) in (?:traffic|usage|attendance|visitors)|(?:larger|bigger|increased) (?:crowd|traffic|attendance))\b/iu;
+export function adviceLimit(passage,words,lines,facts,records,comparison) {
   if (!words || !passage) return;
   const entry = facts.find(f => f.entryLimit && overlaps(f,passage))?.entryLimit;
   const line = lines[passage.paragraph - 1];
@@ -836,14 +837,20 @@ export function adviceLimit(passage,words,lines,facts,records) {
   const nearby = records.length !== 1 ? [] : facts.filter(f => f.proposal?.kind === "supported" && f.evidence?.name === records[0].name &&
     f.start >= line.start && f.end <= line.start + line.text.length);
   const cited = facts.filter(f=>f.proposal?.kind==="supported" && f.evidence && overlaps(f,passage));
-  if (!entry && !cited.length && !attributedFeeling.test(words)) return;
+  if (!entry && !cited.length && !attributedFeeling.test(words) && !inferredImpact.test(words)) return;
   let limit;
   const parts = [];
   for (const {segment} of sentences(words)) {
     let issue=observationLimit(segment,passage,cited) ?? accessFeatureLimit(segment,cited);
     if (!issue && !cautiousAdvice.test(segment)) {
       if (endorsesHeadcount(segment,entry)) issue = entry;
-      else if (records.length===1) for (const fact of cited) {
+      else if (comparison && inferredImpact.test(segment)) {
+        const evidence=comparisonRecord(comparison,facts.filter(f=>overlaps(passage,f)),records);
+        if (evidence) issue={evidence,
+          reason:"These totals describe visits. They cannot establish how many people came or what caused the difference.",
+          action:"Give each total and its counting period. Check for a separate headcount before describing a change in turnout."};
+      }
+      if (!issue && records.length===1) for (const fact of cited) {
         issue = scheduleLimit(segment,fact,nearby,records[0].text) ?? accessLimit(segment,fact,nearby,records[0].text);
         if (issue) break;
       }
