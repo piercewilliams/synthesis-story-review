@@ -85,9 +85,9 @@ function standaloneEditor() {
     " ",node("span","Opens the public editor in a new tab. Your work stays here."));
   return note;
 }
-function pluginIdentity(example) {
-  const mode=example ? "Saved example" : !config.enabled || config.mode==="demo"
-    ? "Practice only" : config.mode==="private" ? "Publisher service" : "WordPress AI";
+function pluginIdentity(example,connection=config) {
+  const mode=example ? "Saved example" : !config.enabled || connection.mode==="demo"
+    ? "Practice only" : connection.mode==="private" ? "Publisher service" : "WordPress AI";
   const line=node("p",null,"story-version");
   line.textContent=translate("WordPress plugin")+" v"+config.version+" · "+translate(mode);
   return line;
@@ -305,7 +305,8 @@ function mountEditor(host,postId,wp) {
     sample.scrollIntoView({block:"start"});
   });
   const sample=node("section",null,"practice-inline"); sample.hidden=true; tryIt.setAttribute("aria-expanded","false");
-  main.append(title,pluginIdentity(false),intro,tryIt,sample);
+  const identity=pluginIdentity(false);
+  main.append(title,identity,intro,tryIt,sample);
   if (config.mode==="demo" || !config.enabled) {
     const guidance=node("p");
     guidance.textContent=config.availability || translate("Live reviews are off for this account. The library example is ready to use.");
@@ -344,17 +345,42 @@ function mountEditor(host,postId,wp) {
   const audience=field(form,"Audience or assignment (optional)");
   const question=field(form,"What would you like a second opinion on? (optional)");
   const size=reviewSize({node,button,translate},{scope,audience,question,reporting});
+  let route=config, pendingConnection=null;
   function updateSize(snapshot) {
     if (status.textContent===recordPrompt && !reporting.sources.querySelector("[aria-invalid=true]")) status.textContent="";
     const fits=size.update(snapshot);
-    run.disabled=busy || !fits || !snapshot.draft.trim();
+    run.disabled=busy || !!pendingConnection || !fits || !snapshot.draft.trim();
     retry.disabled=busy || !fits;
     return fits;
   }
-  const destination=config.mode==="private" ? "Your publisher’s service at "+config.destination : "Your site’s "+config.destination+" connection";
-  const notice=destination+" receives the story, any reporting, and your question when you run the review. Your site covers model usage. "+
-    (config.mode==="private" ? config.retention : "The plugin keeps a receipt for 24 hours. The provider and host set their own retention policies.")+
-    " Review notes stay in this tab. WordPress can autosave edits you choose.";
+  const notice=node("p",null,"privacy");
+  function disclosure(route) {
+    const destination=route.mode==="private" ? translate("Your publisher’s service at")+" "+route.destination :
+      translate("Your site’s")+" "+route.destination+" "+translate("connection");
+    return destination+" "+translate("receives the selected text, reporting, assignment and question when you run a review. Your site covers model usage.")+" "+
+      (route.mode==="private" ? route.retention : translate("The plugin keeps a receipt for 24 hours. The provider and host set their own retention policies."));
+  }
+  function showConnection() {
+    identity.textContent=pluginIdentity(false,route).textContent;
+    notice.textContent=disclosure(route)+" "+translate("WordPress can autosave edits you choose. Feedback stays in this tab until you copy it.");
+  }
+  showConnection();
+  const change=node("section",null,"connection-change"), nextNotice=node("p");
+  change.hidden=true;
+  const accept=button("Use this connection",()=>{
+    if (!pendingConnection || busy) return;
+    route=pendingConnection;
+    pendingConnection=null;
+    change.hidden=true;
+    showConnection();
+    updateCount();
+    status.textContent=translate("Connection updated. Choose Run review when you want to send the current text and reporting.");
+    status.focus();
+  });
+  nextNotice.id="review-next-connection";
+  accept.setAttribute("aria-describedby",nextNotice.id);
+  change.append(node("h3","Your site changed the review connection"),nextNotice,
+    node("p","Choosing this connection sends nothing. Request a review separately when you’re ready."),accept);
   const status=node("p",null,"status"); status.setAttribute("role","status");
   const recordPrompt=translate("Check the highlighted reporting record before sending.");
   status.tabIndex=-1;
@@ -435,7 +461,7 @@ function mountEditor(host,postId,wp) {
   const retry=button("Retry this request",()=>submit(true));
   retry.setAttribute("aria-describedby",retryHelp.id);
   function showRetry(available) {
-    const offer=available && config.mode==="private" && previous && inScope(previous) && previous.bridge.matches();
+    const offer=available && route.mode==="private" && previous && inScope(previous) && previous.bridge.matches();
     retry.hidden=retryHelp.hidden=!offer;
   }
   showRetry(false);
@@ -472,6 +498,7 @@ function mountEditor(host,postId,wp) {
   check.hidden=true;
   async function submit(replay=false,revision=null) {
     if (busy || (replay && (!previous || retry.hidden))) return;
+    if (pendingConnection) { accept.focus(); return; }
     lookup=null;
     check.disabled=false;
     if (!replay) showRetry(false);
@@ -523,7 +550,7 @@ function mountEditor(host,postId,wp) {
       reporting.clearRemoval();
       receipt=operation;
       const games=JSON.parse(articleRequest(input).userPrompt).gameListings;
-      const data=await wp.apiFetch({path:endpoint,method:"POST",data:{operation,input,...(games?{games}:{})}});
+      const data=await wp.apiFetch({path:endpoint,method:"POST",data:{operation,input,connection:route.connection,...(games?{games}:{})}});
       const reading=data.mode==="native" ? await readArticle(input,async()=>data.raw) : await serviceReading(input,data.review);
       if (!previous.bridge.matches()) throw new Error("The post changed during the review. Your latest edits are still in place. Run a new review for the current post.");
       const reviewer=data.mode==="native" ? {provider:data.provider,model:data.model} : data.review?.reviewer;
@@ -537,6 +564,28 @@ function mountEditor(host,postId,wp) {
       check.hidden=true; showRetry(false);
       if (status.matches(":focus")) focusReading(result);
     } catch (error) {
+      if (error?.code==="story_review_connection_changed") {
+        // No reservation was made. A retry may still have an older receipt.
+        previous=null;
+        showRetry(false);
+        if (!replay) receipt=null;
+        check.hidden=!receipt;
+        run.textContent=translate("Run review");
+        const next=error.data?.connection;
+        if (["private","native"].includes(next?.mode) && typeof next.destination==="string" && next.destination.trim() &&
+            typeof next.connection==="string" && /^[0-9a-f]{64}$/.test(next.connection) &&
+            (next.mode!=="private" || (typeof next.retention==="string" && next.retention.trim()))) {
+          pendingConnection=next;
+          notice.textContent=translate("Previous connection")+" · "+route.destination;
+          nextNotice.textContent=disclosure(next);
+          change.hidden=false;
+          status.textContent=translate("This request stopped before reaching a reviewer. Check the new connection below. Your text and reporting are still here.");
+        } else {
+          status.textContent=translate("WordPress stopped the request. Save your work and reopen the editor to see the current connection.");
+        }
+        if (status.matches(":focus")) status.scrollIntoView({block:"nearest"});
+        return;
+      }
       status.textContent=error.message || "The connection ended before the site returned a review. Your draft is still open.";
       if (previous) {
         check.hidden=!receipt;
@@ -551,7 +600,7 @@ function mountEditor(host,postId,wp) {
   }
   const run=button("Run review",()=>submit(false),true);
   run.setAttribute("aria-describedby","review-size-count review-size-advice");
-  form.append(reporting.summary,node("p",notice+" Each revision you ask to review uses the same connection. Feedback stays in this tab until you copy it.","privacy"),size.panel,status,run,check,retryHelp,retry);
+  form.append(reporting.summary,notice,size.panel,status,change,run,check,retryHelp,retry);
   main.append(form,result); about(main);
   scope.addEventListener("change",updateCount); updateCount();
   // Calculate the count when the blocks or selection change, while this panel is visible.

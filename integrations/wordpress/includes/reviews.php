@@ -86,8 +86,15 @@ function run_review( $request ) {
     }
     $body = $request->get_json_params();
     try {
-        if ( ! is_array( $body ) || array_diff( array_keys( $body ), array( 'operation','input','games' ) ) ) {
+        if ( ! is_array( $body ) || array_diff( array_keys( $body ), array( 'operation','input','games','connection' ) ) ) {
             throw new \InvalidArgumentException( 'Send the story and its review operation.' );
+        }
+        $route = review_connection( $settings );
+        if ( ( $body['connection'] ?? null ) !== $route['connection'] ) {
+            return new \WP_Error( 'story_review_connection_changed',
+                __( 'Check the updated review connection before sending. WordPress stopped this request before contacting a reviewer. If you cannot see the new connection, save your work and reopen the editor.', 'synthesis-story-review' ),
+                array( 'status'=>409, 'attempt'=>'not-started', 'connection'=>$route )
+            );
         }
         $receipt = receipt_id( $request['id'], $body['operation'] ?? '' );
         $input = validate_input( $body['input'] ?? null );

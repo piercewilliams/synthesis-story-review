@@ -35,6 +35,19 @@ function connection_issue( $config, $registered = null ) {
     return '';
 }
 
+// Only the settings that affect where this story goes or how it is kept.
+// This comparison identifies a change. Permissions are checked separately.
+function review_connection( $config ) {
+    $private = $config['mode'] === 'private';
+    $route = $private ? array( $config['service'], $config['retention'] ) : array( $config['provider'], $config['model'] );
+    return array(
+        'mode' => $config['mode'],
+        'destination' => $private ? wp_parse_url( $config['service'], PHP_URL_HOST ) : trim( $config['provider'] . ' ' . $config['model'] ),
+        'retention' => $private ? $config['retention'] : '',
+        'connection' => hash( 'sha256', wp_json_encode( array( $config['mode'], $route ) ) ),
+    );
+}
+
 function writer_availability( $config ) {
     if ( $config['mode'] === 'demo' ) {
         return __( 'This site offers the saved library example. You can try edits there without sending your post.', 'synthesis-story-review' );

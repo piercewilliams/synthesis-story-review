@@ -53,6 +53,9 @@ Remove takes a record off the list. Undo removal brings back the last record you
 
 A link is optional. Your WordPress site receives it with the passage and forwards it if you use a private Story Review service. The plugin does not open the link. Share only material you have permission to send. Changing your reporting after an interrupted request requires a new review. It may count against the site allowance.
 
+= What if my site changes the reviewer while I’m writing? =
+WordPress checks the connection before it forwards your story. If the site has changed the provider, model, private service address or retention notice, the request stops. Your draft and reporting stay in the editor. Read the new details. Choose Use this connection to accept them, then Run review to send the current text. If you were retrying a request, Check this attempt can still tell you what happened to the earlier one.
+
 = What if the connection drops during a review? =
 Choose Check this attempt. WordPress checks the receipt without sending your story again or using another review. If your site is still working, check again. A review that never started does not count against the site allowance. If WordPress cannot confirm the outcome, check with your site administrator before starting another.
 
@@ -86,6 +89,7 @@ The plugin shares its editorial rubric, source checks and review interface with 
 == Changelog ==
 
 = 0.3.4 =
+* Check a changed reviewer or retention notice before deciding whether to send the story.
 * Find out why live reviews are off before sending a post. Writers can still try the library example.
 * Check the saved connection and eligible roles in Settings → Story Review without using a review.
 

@@ -151,7 +151,7 @@ function editorFixture({draft,mode,access}) {
   }}});
   window.requests=[];
   window.synthesisStoryReview={base:location.origin+"/",version:"test",mode,
-    destination:"https://newsroom.example.test",enabled:true,retention:"Local test.",...access};
+    destination:"newsroom.example.test",enabled:true,retention:"Local test.",connection:"1".repeat(64),...access};
   window.wp={
     i18n:{__:text=>text},editor:{},richText:{create:({html})=>({text:html})},
     element:{createElement:type=>typeof type==="function"?type():null,
@@ -165,6 +165,8 @@ function editorFixture({draft,mode,access}) {
         return {state:window.receiptState};
       }
       if (window.delayReply) await new Promise(resolve=>{window.finish=resolve;});
+      if (window.routeChange) throw {code:"story_review_connection_changed",message:"The site changed its reviewer.",
+        data:{status:409,attempt:"not-started",connection:window.routeChange}};
       if (window.serviceReply) return {mode:"private",review:window.serviceReply};
       if (window.savedReply) return {mode:"native",provider:"example",model:"Saved reading",raw:window.savedReply};
       throw new Error("The connection ended.");
@@ -181,6 +183,72 @@ async function openLibraryReading(page) {
   await page.locator(".component-scores button").first().waitFor();
   assert.equal(await page.locator(".component-scores button").count(),5);
 }
+
+test("WordPress pauses for a changed reviewer without losing the library story or sending automatically",async t=>{
+  await withInstalledEditor(t,async page=>{
+    const {source}=libraryTrial.input;
+    const notes=page.getByLabel("Passage from the record");
+    await page.getByLabel("Name of the record").fill(source.name);
+    await notes.fill(source.text);
+    await page.evaluate(()=>{window.routeChange={mode:"native",destination:"Example Reading",connection:"2".repeat(64),retention:""};});
+    await button(page,"Run review").click();
+    const first=await page.evaluate(()=>window.requests[0].data);
+    assert.equal(first.connection,"1".repeat(64));
+    const accept=button(page,"Use this connection");
+    await accept.waitFor();
+    assert.match(await page.locator(".connection-change").innerText(),/Example Reading/);
+    assert.ok(await button(page,"Retry this request").isHidden());
+    assert.ok(await button(page,"Check this attempt").isHidden());
+    assert.ok(await button(page,"Run review").isDisabled());
+    await accept.click();
+    assert.equal(await page.evaluate(()=>window.requests.length),1);
+    assert.equal(await notes.inputValue(),source.text);
+    assert.match(await page.locator(".story-form .privacy").innerText(),/Example Reading/);
+    assert.match(await page.locator(".workspace > .story-version").innerText(),/WordPress AI/);
+    await page.evaluate(reply=>{window.routeChange=null; window.savedReply=JSON.stringify(reply);},libraryTrial.reply);
+    await button(page,"Run review").click();
+    await page.locator(".component-scores button").first().waitFor();
+    assert.equal(await page.locator(".component-scores button").count(),5);
+    const requests=await page.evaluate(()=>window.requests);
+    assert.equal(requests.length,2);
+    assert.notEqual(requests[1].data.operation,first.operation);
+    assert.equal(requests[1].data.connection,"2".repeat(64));
+    assert.deepEqual(requests[1].data.input,first.input);
+    assert.equal(first.input.draft,libraryTrial.input.draft);
+  },{post:true});
+});
+
+test("WordPress keeps the earlier receipt separate when a retry encounters new retention terms",async t=>{
+  await withInstalledEditor(t,async page=>{
+    const retry=button(page,"Retry this request"), check=button(page,"Check this attempt");
+    const accept=button(page,"Use this connection");
+    await button(page,"Run review").click();
+    await retry.waitFor();
+    await page.evaluate(()=>{
+      window.receiptState="used";
+      window.routeChange={mode:"private",destination:"newsroom.example.test",connection:"3".repeat(64),retention:"Records stay for one day."};
+    });
+    await retry.click();
+    await accept.waitFor();
+    assert.match(await page.locator(".connection-change").innerText(),/Records stay for one day/);
+    await check.click();
+    assert.ok(await retry.isHidden());
+    assert.ok(await button(page,"Run review").isDisabled());
+    await accept.click();
+    const earlier=await page.evaluate(()=>window.requests);
+    assert.equal(earlier.length,3);
+    assert.deepEqual(earlier[1].data,earlier[0].data);
+    assert.equal(earlier[2].method,"GET");
+    assert.ok(earlier[2].path.endsWith("/"+earlier[0].data.operation));
+    assert.match(await page.locator(".story-form .privacy").innerText(),/Records stay for one day/);
+    await page.evaluate(()=>{window.routeChange.retention="Updated a second time.";window.routeChange.connection="4".repeat(64);});
+    await button(page,"Run review").click();
+    await accept.waitFor();
+    assert.match(await page.locator(".connection-change").innerText(),/Updated a second time/);
+    assert.equal(await page.evaluate(()=>window.requests.length),4);
+    assert.ok(await check.isHidden());
+  },{post:true});
+});
 
 test("WordPress explains a missing connection and keeps the saved library example separate from the post",async t=>{
   const message="The site's review connection needs attention. Ask your administrator to check it.";

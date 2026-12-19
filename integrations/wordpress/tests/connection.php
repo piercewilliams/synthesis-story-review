@@ -36,7 +36,7 @@ namespace {
     function wp_enqueue_script() {}
     function wp_enqueue_script_module() {}
     function wp_enqueue_style() {}
-    function wp_json_encode( $x, $flags ) { return json_encode( $x, $flags ); }
+    function wp_json_encode( $x, $flags = 0 ) { return json_encode( $x, $flags ); }
     function wp_add_inline_script( $name, $code ) {
         $GLOBALS['boot'] = json_decode( trim( explode( '=', $code, 2 )[1], " ;" ), true );
     }
@@ -52,6 +52,9 @@ namespace {
         verify( $enabled ? $boot['availability'] === '' : strlen( $boot['availability'] ) > 12, $label.' needs an explanation.' );
         if ( ! $enabled ) {
             verify( $boot['destination'] === '' && $boot['retention'] === '', 'Practice should not show a stale destination.' );
+            verify( empty( $boot['connection'] ), 'Practice cannot authorize a live request.' );
+        } else {
+            verify( ! empty( $boot['connection'] ) && is_string( $boot['connection'] ), 'A live editor must identify the displayed connection.' );
         }
         verify( strpos( json_encode($boot), 'fixture-secret' ) === false, 'Keep the secret on the server.' );
         return $boot['availability'];
@@ -67,6 +70,14 @@ namespace {
     AiClient::$broken = false;
     AiClient::$ids = array('example');
     editor( true, 'Registered provider with a selected model' );
+    $initial = $boot['connection'];
+    $stored['model'] = 'different';
+    editor( true, 'Changed model' );
+    verify( $boot['connection'] !== $initial, 'A different model deserves a fresh choice.' );
+    $stored['model'] = 'fictional';
+    $stored['daily'] = 27;
+    editor( true, 'New site limit' );
+    verify( $boot['connection'] === $initial, 'A limit change is independent of the reviewer.' );
     $stored['model'] = '  ';
     editor( false, 'Missing model' );
     $stored['model'] = 'fictional';
@@ -81,6 +92,14 @@ namespace {
     $token = 'fixture-secret';
     AiClient::$broken = true;
     editor( true, 'Publisher route must work without the WordPress provider registry' );
+    $publisher = $boot['connection'];
+    $stored['service'] .= '/another-edition';
+    editor( true, 'A different edition on the same host' );
+    verify( $publisher !== $boot['connection'] && strpos( json_encode( $boot ), 'another-edition' ) === false, 'Distinguish paths without exposing private routing.' );
+    $edition = $boot['connection'];
+    $stored['retention'] = 'An updated retention policy.';
+    editor( true, 'A new retention policy' );
+    verify( $edition !== $boot['connection'], 'The writer should see updated retention terms.' );
     $stored['retention'] = '';
     editor( false, 'Missing notice' );
     $stored['retention'] = 'Saved privately';

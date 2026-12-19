@@ -90,10 +90,9 @@ function load_editor( $practice = false ) {
     $boot = array(
         'base' => plugins_url( '/', __FILE__ ), 'version' => VERSION, 'mode' => $config['mode'],
         'enabled' => $enabled, 'practice' => $practice, 'availability' => $availability,
-        'destination' => $enabled ? ( $config['mode'] === 'private' ? wp_parse_url( $config['service'], PHP_URL_HOST ) : trim( $config['provider'] . ' ' . $config['model'] ) ) : '',
         'adminUrl' => current_user_can( 'manage_options' ) ? admin_url( 'options-general.php?page=synthesis-story-review-settings' ) : '',
-        'retention' => $enabled && $config['mode'] === 'private' ? $config['retention'] : '',
     );
+    $boot += $enabled ? review_connection( $config ) : array( 'destination'=>'', 'retention'=>'', 'connection'=>'' );
     $handles = $practice ? array( 'wp-i18n' ) : array( 'wp-api-fetch', 'wp-data', 'wp-element', 'wp-i18n', 'wp-rich-text', 'wp-plugins', 'wp-editor' );
     foreach ( $handles as $handle ) { wp_enqueue_script( $handle ); }
     wp_add_inline_script( 'wp-i18n', 'window.synthesisStoryReview = ' . wp_json_encode( $boot, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT ) . ';', 'after' );
