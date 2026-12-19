@@ -42,6 +42,10 @@ The administrator selects the provider. For provider terms and data handling, co
 
 == Frequently Asked Questions ==
 
+= Can the reviewer see a photo or play a video? =
+
+The reviewer can read a caption or a row in a table. Check the photograph, video, recording or original embedded post yourself. The panel lists these items under What to check yourself. Open Preview the story text to see the words in the current post or excerpt before you run a review.
+
 = Which reporting will the reviewer see? =
 Give each record a name and paste the passage you want checked. For example, use one record for a gate log and another for a board notice. Choose Add another record for each source. The list above Run review shows which records will go with your post. Select a name to check or correct its passage.
 
@@ -72,6 +76,7 @@ The plugin shares its editorial rubric, source checks and review interface with 
 == Changelog ==
 
 = 0.3.1 =
+* Preview the words in the current reading and see which parts of a post need your own check.
 * Copy the latest post text, including edits you made directly in WordPress. A review of one block copies only that block and its contents.
 * See when the scores or fact check refer to an earlier version of your post or reporting.
 

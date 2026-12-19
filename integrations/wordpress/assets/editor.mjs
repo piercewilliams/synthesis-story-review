@@ -194,6 +194,60 @@ async function practice(host) {
   host.append(node("p","These are worked examples. Your choices last while this page is open.","subtle"));
   about(host);
 }
+function readingScope(form) {
+  const count=node("p",null,"subtle");
+  count.id="review-scope-count";
+  const gaps=node("section",null,"scope-gaps");
+  const heading=node("strong","What to check yourself");
+  heading.id="scope-gaps-label";
+  gaps.setAttribute("aria-labelledby",heading.id);
+  gaps.id="review-scope-gaps";
+  const inspect=node("p"),included=node("p"),limit=node("p");
+  gaps.append(heading,inspect,included,limit);
+  const preview=details("Preview the story text");
+  preview.className="story-text-preview";
+  const words=node("div",null,"story-words");
+  words.tabIndex=0;
+  words.setAttribute("role","region");
+  words.setAttribute("aria-label",translate("Story text for this review"));
+  preview.append(words);
+  form.append(count,gaps,preview);
+  function amount(n,one,many) {
+    return n ? n+" "+translate(n===1?one:many) : "";
+  }
+  function show(element,text) {
+    if (element.textContent!==text) element.textContent=text;
+    element.hidden=!text;
+  }
+  return (snapshot,name,excerpt)=>{
+    const {draft,rows,counts,coverage}=snapshot;
+    const total=draft.trim().split(/\s+/u).filter(Boolean).length - snapshot.cellSeparators;
+    const describe=total ? total+" "+translate(total===1?"word":"words")+" "+
+      translate(excerpt?"in the selected excerpt":"in the current post") :
+      translate(excerpt?"Select a block with text or choose Whole story.":"Add text to the post to run a review.");
+    show(count,name+" · "+describe);
+    preview.hidden=!total;
+    if (words.textContent!==draft) {
+      words.textContent=draft;
+      words.scrollTop=0;
+    }
+    gaps.hidden=!coverage;
+    if (!coverage) {
+      for (const part of [inspect,included,limit]) show(part,"");
+      return;
+    }
+    const types=[amount(counts.image,"image","images"),amount(counts.video,"video","videos"),
+      amount(counts.audio,"audio clip","audio clips"),amount(counts.post,"embedded post","embedded posts"),
+      amount(counts.table,"table","tables"),amount(counts.interactive,"other block","other blocks")].filter(Boolean);
+    const readable=[amount(rows.filter(row=>row.attribute==="caption").length,"caption","captions"),
+      amount(rows.filter(row=>["head","body","foot"].includes(row.attribute)).length,"table row","table rows")].filter(Boolean);
+    const manual=types.length===1 && counts.image===1 ? "Check the photo in WordPress. The reviewer can’t see the image." :
+      "Check the originals in WordPress. The reviewer gets text and block descriptions only.";
+    show(inspect,types.join(" · ")+". "+translate(manual));
+    show(included,readable.length ? translate("The story text includes")+" "+readable.join(" "+translate("and")+" ")+"." : "");
+    show(limit,coverage.additional ? translate("Only the first 32 blocks with media or other special content get individual descriptions.") : "");
+  };
+}
 function mountEditor(host,postId,wp) {
   const main=frame(host);
   const post=()=>wp.data.select("core/editor"), blocks=()=>wp.data.select("core/block-editor");
@@ -215,7 +269,8 @@ function mountEditor(host,postId,wp) {
   }
   const form=node("div",null,"story-form"), scope=field(form,"Reading scope","select");
   for (const [name,value] of [["Whole story","whole"],["Selected block and its contents","excerpt"]]) { const o=node("option",name);o.value=value;scope.append(o); }
-  const count=node("p",null,"subtle"); form.append(count);
+  const showScope=readingScope(form);
+  scope.setAttribute("aria-describedby","review-scope-count");
   let chosen=null;
   const selectionNow=()=>scope.value==="excerpt" ? (blocks().getSelectedBlockClientId() || chosen || "no-selection") : null;
   const updateCount=()=>{
@@ -223,10 +278,9 @@ function mountEditor(host,postId,wp) {
     if (selected) chosen=selected;
     const snapshot=blockSnapshot(wp,scope.value==="excerpt" ? (chosen || "no-selection") : null);
     reporting.setDraft(snapshot.draft);
-    const words=snapshot.draft.trim().split(/\s+/u).filter(Boolean).length;
-    const name=post().getEditedPostAttribute("title") || "Untitled post";
-    count.textContent=name+" · "+words+" words"+(scope.value==="excerpt"?" in the selected excerpt":" in the current post")+
-      (snapshot.coverage ? " · "+(snapshot.coverage.components.length+snapshot.coverage.additional)+" non-text components identified" : "");
+    showScope(snapshot,post().getEditedPostAttribute("title") || translate("Untitled post"),scope.value==="excerpt");
+    scope.setAttribute("aria-describedby",snapshot.coverage ? "review-scope-count review-scope-gaps" : "review-scope-count");
+    run.disabled=busy || !snapshot.draft.trim();
     updateReading(snapshot);
   };
   const genre=field(form,"Article type","select");
@@ -378,6 +432,7 @@ function mountEditor(host,postId,wp) {
     } finally {
       busy=false;
       for (const control of controls) control.disabled=false;
+      updateCount();
     }
   }
   const run=button("Run review",()=>submit(false),true);

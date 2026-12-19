@@ -18,6 +18,13 @@
 .workspace summary {cursor:pointer;}
 .source-text {white-space:pre-line;}
 .story-form {margin-top:1rem;display:grid;gap:.8rem;grid-template-columns:minmax(0,1fr);}
+.story-form > .subtle {margin:0;}
+.scope-gaps {border-inline-start:3px solid var(--accent);padding:.65rem .85rem;background:#edf4ed;font-size:.9rem;}
+.scope-gaps strong {color:#183b2c;}
+.scope-gaps p {margin:.3rem 0 0;}
+.story-text-preview summary {color:var(--accent);font-weight:600;padding:.5rem 0;}
+.story-words {background:var(--surface);border:1px solid var(--border);max-height:45vh;overflow:auto;padding:.85rem;white-space:pre-wrap;font-family:var(--font-serif);}
+.story-words:focus-visible {outline:3px solid #235d84;outline-offset:2px;}
 .story-form fieldset {border:1px solid var(--border); min-width:0;padding:.65rem;margin:0;}
 .workspace .source-input :is(input,textarea) {font-weight:400;font-size:16px;}
 .workspace .source-input textarea {min-height:7rem;}

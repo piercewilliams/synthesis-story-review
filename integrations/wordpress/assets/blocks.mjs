@@ -4,6 +4,11 @@ const textAttributes = new Map([
   ["core/verse","content"], ["core/preformatted","content"], ["core/quote","value"]
 ]);
 const media = new Map([["core/image","image"],["core/video","video"],["core/audio","audio"],["core/embed","post"],["core/table","table"]]);
+function mediaKind(name,attr) {
+  if (name==="core/cover") return attr.backgroundType==="video" ? "video" : attr.url || attr.id || attr.useFeaturedImage ? "image" : "";
+  if (name==="core/media-text") return attr.mediaType==="video" ? "video" : "image";
+  return media.get(name);
+}
 const layout = new Set(["core/group","core/columns","core/column","core/list","core/quote","core/pullquote","core/gallery","core/media-text","core/cover","core/details","core/separator","core/spacer","core/more"]);
 const htmlValue = value => value == null ? "" : String(value);
 const controlledText = "The block or its formatting has changed. Copy the finding and edit the passage in WordPress, or review the current draft again.";
@@ -12,6 +17,7 @@ export function blockSnapshot(wp, selection = null) {
   const store = wp.data.select("core/block-editor");
   const blocks = selection ? [store.getBlock(selection)].filter(Boolean) : store.getBlocks();
   const rows = [], descriptions = [];
+  let cellSeparators = 0;
   const plain = value => wp.richText.create({html:htmlValue(value)}).text;
   const add = (block, attribute, text, readOnly = false) => {
     if (!text || !text.trim()) return;
@@ -24,18 +30,23 @@ export function blockSnapshot(wp, selection = null) {
     if (attribute && !(block.name === "core/quote" && inner.length)) add(block,attribute,plain(attr[attribute]),readonly);
     if (block.name === "core/details") add(block,"summary",plain(attr.summary),readonly);
     if (block.name === "core/pullquote" && !inner.length) add(block,"value",plain(attr.value),readonly);
-    if (block.name === "core/table") {
+    const kind = mediaKind(block.name,attr);
+    const rowStart = rows.length;
+    if (kind === "table") {
       for (const section of ["head","body","foot"]) {
         for (const row of attr[section] || []) {
-          add(block,section,(row.cells || []).map(cell => plain(cell.content)).join(" | "),true);
+          const cells=(row.cells || []).map(cell => plain(cell.content));
+          if (cells.some(text=>text.trim())) {
+            add(block,section,cells.join(" | "),true);
+            cellSeparators += cells.length - 1;
+          }
         }
       }
     }
-    if (media.has(block.name)) {
-      const caption = plain(attr.caption);
+    if (kind) {
+      const caption = media.has(block.name) ? plain(attr.caption) : "";
       add(block,"caption",caption,readonly);
-      const kind = media.get(block.name);
-      const table = kind === "table" ? rows.filter(row=>row.id === block.clientId).map(row=>row.text).join("\n") : "";
+      const table = kind === "table" ? rows.slice(rowStart).map(row=>row.text).join("\n") : "";
       const content = table || caption;
       descriptions.push({kind,label:(attr.providerNameSlug || block.name.slice(5)).slice(0,160),
         near:(rows.at(-1)?.text || "").slice(0,140),text:content.slice(0,800),clipped:content.length>800});
@@ -52,7 +63,10 @@ export function blockSnapshot(wp, selection = null) {
     row.end = cursor + row.text.length;
     cursor = row.end + 2;
   }
-  return {draft:rows.map(row=>row.text).join("\n\n"),rows,
+  // Summarize the entire selection locally. Only the bounded coverage list goes on the wire.
+  const counts={};
+  for (const {kind} of descriptions) counts[kind]=(counts[kind]||0)+1;
+  return {draft:rows.map(row=>row.text).join("\n\n"),rows,counts,cellSeparators,
     ...(descriptions.length ? {coverage:{components:descriptions.slice(0,32),additional:Math.min(45000,Math.max(0,descriptions.length-32))}} : {})};
 }
 

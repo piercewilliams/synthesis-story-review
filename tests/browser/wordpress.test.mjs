@@ -119,6 +119,7 @@ function editorFixture(draft) {
   const blocks={getBlocks:()=>tree,getSelectedBlockClientId:()=>selected,getBlock:id=>tree.find(b=>b.clientId===id)};
   const registry={select:name=>name==="core/editor"?editor:blocks,subscribe:fn=>{changed=fn;return ()=>{};}};
   window.postChanges={
+    insert(blocks) { tree=[...tree,...blocks]; changed(); },
     append(text,notify=true) {
       const row=tree.at(-1);
       tree=[...tree.slice(0,-1),{...row,attributes:{content:row.attributes.content+text}}];
@@ -162,6 +163,69 @@ async function openLibraryReading(page) {
   await page.locator(".component-scores button").first().waitFor();
   assert.equal(await page.locator(".component-scores button").count(),5);
 }
+
+test("WordPress previews the words and coverage gaps for the current post or excerpt before sending",async t=>{
+  await withInstalledEditor(t,async page=>{
+    const gaps=page.getByRole("region",{name:"What to check yourself"});
+    const preview=page.getByText("Preview the story text", {exact:true});
+    const text=page.locator(".story-text-preview .story-words");
+    const scope=page.getByLabel("Reading scope");
+    const caption="An evening at the library.";
+    const inserted=[
+      {name:"core/image",clientId:"photo",attributes:{url:"https://media.example.test/private",alt:"Hidden description",caption}},
+      {name:"core/table",clientId:"table",attributes:{body:[{cells:[{content:"April 2"},{content:"12 entries"}]}]}},
+      {name:"core/embed",clientId:"media",attributes:{providerNameSlug:"bluesky",url:"https://example.test/secret"}},
+      {name:"core/cover",clientId:"cover",attributes:{backgroundType:"video",url:"https://example.test/secret"}},
+      {name:"core/media-text",clientId:"audio-photo",attributes:{mediaType:"image"}},
+      {name:"example/custom",clientId:"widget",attributes:{hidden:"Private reference"}}
+    ];
+    assert.ok(await gaps.isHidden());
+    await page.evaluate(items=>window.postChanges.insert(items),inserted);
+    assert.equal(await gaps.count(),1);
+    const visible=await gaps.innerText();
+    for (const detail of ["1 caption","1 table row","2 images","1 video","1 embedded post","1 other block"]) {
+      assert.ok(visible.includes(detail),detail+" in "+visible);
+    }
+    assert.ok(await gaps.isVisible());
+    await preview.click();
+    const expected=libraryTrial.input.draft+"\n\n"+caption+"\n\nApril 2 | 12 entries";
+    assert.equal(await text.textContent(),expected);
+    // The separator between table cells was inserted by the reader.
+    assert.match(await page.locator("#review-scope-count").innerText(),/562 words/);
+    assert.equal(await page.evaluate(()=>window.requests.length),0);
+    await page.evaluate(()=>window.postChanges.select("photo"));
+    await scope.selectOption("excerpt");
+    assert.equal(await text.textContent(),caption);
+    assert.match(await gaps.innerText(),/1 image/);
+    assert.doesNotMatch(await gaps.innerText(),/video|table|embedded post/);
+    await page.evaluate(()=>window.postChanges.select("media"));
+    assert.match(await gaps.innerText(),/1 embedded post/);
+    assert.ok(await preview.isHidden());
+    assert.equal(await text.textContent(),"");
+    assert.ok(await button(page,"Run review").isDisabled());
+    assert.match(await page.locator("#review-scope-count").innerText(),/Select a block with text/);
+    await page.evaluate(()=>window.postChanges.select("0"));
+    assert.ok(await gaps.isHidden());
+    assert.ok(await button(page,"Run review").isEnabled());
+    assert.equal(await text.textContent(),libraryTrial.input.draft.split("\n\n")[0]);
+    await scope.selectOption("whole");
+    await page.evaluate(()=>window.postChanges.insert(Array.from({length:28},(_,i)=>({
+      clientId:"photo-"+i,name:"core/image",attributes:{caption:"Additional caption "+i}
+    }))));
+    assert.match(await gaps.innerText(),/first 32/);
+    assert.match(await gaps.innerText(),/30 images/);
+    const posted=await text.textContent();
+    assert.equal(posted.split("\n\n").at(-1),"Additional caption 27");
+    assert.ok(await gaps.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    await button(page,"Run review").click();
+    await button(page,"Retrieve this private review").waitFor();
+    const [request]=await page.evaluate(()=>window.requests);
+    assert.equal(request.data.input.draft,posted);
+    assert.equal(request.data.input.coverage.components.length,32);
+    assert.equal(request.data.input.coverage.additional,2);
+    assert.doesNotMatch(JSON.stringify(request),/example\.test\/secret|media\.example|Private reference|Hidden description/);
+  },{post:true});
+});
 
 test("WordPress copies the current post after manual edits and labels earlier evidence",async t=>{
   await withInstalledEditor(t,async page=>{
