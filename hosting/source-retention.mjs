@@ -15,6 +15,7 @@ export function retainReporting(input, review, selection = {mode:"none"}, allowF
   if (mode !== "none" && !records.length) throw invalid();
   const facts = review.factCheck;
   const answer = review.writerAnswer;
+  const decision = review.reportingDecision;
   if (mode === "full") {
     if (!allowFull) throw new HistoryError(403,"This installation does not keep full reporting attachments.");
     return {input, review:{...review, factCheck:{...facts, sourceRetention:mode}}};
@@ -23,6 +24,7 @@ export function retainReporting(input, review, selection = {mode:"none"}, allowF
   if (mode === "excerpts") {
     const available = new Set(facts.claims.filter(c=>c.evidence).map(c=>key(c.evidence)));
     if (answer?.evidence) available.add(key(answer.evidence));
+    if (decision?.evidence) available.add(key(decision.evidence));
     const excerpts = selection.excerpts;
     if (!Array.isArray(excerpts) || !excerpts.length || excerpts.length > available.size) throw invalid();
     for (const passage of excerpts) {
@@ -40,8 +42,12 @@ export function retainReporting(input, review, selection = {mode:"none"}, allowF
   });
   const {sources, ...withoutRecords} = input;
   const retainAnswer = !answer?.evidence || kept.has(key(answer.evidence));
-  const keptNames = [...new Set([...claims.map(c=>c.evidence?.name),retainAnswer && answer?.evidence?.name].filter(Boolean))];
-  return {input:{...withoutRecords,source:null}, review:{...review,
+  const keepDecision = !decision?.evidence || kept.has(key(decision.evidence));
+  const keptNames = [...new Set([...claims.map(c=>c.evidence?.name),retainAnswer && answer?.evidence?.name,
+    keepDecision && decision?.evidence?.name].filter(Boolean))];
+  const retained = {...review};
+  if (!keepDecision) delete retained.reportingDecision;
+  return {input:{...withoutRecords,source:null}, review:{...retained,
     ...(!retainAnswer ? {writerAnswer:{question:answer.question,kind:"unavailable",passage:answer.passage,
       text:"The source excerpt for this answer was left out of the saved review."}} : {}),
     factCheck:{...facts,sourceRetention:mode,

@@ -4,8 +4,8 @@ import { reportingRecords } from "./reporting-sources.mjs";
 import { editorialRubric } from "./article-edits.mjs";
 
 export const schemaVersion = "1.0";
-export const rubricVersion = "whole-article-9";
-export const reviewEngineVersion = "1.15";
+export const rubricVersion = "whole-article-10";
+export const reviewEngineVersion = "1.16";
 export { articleCharacterLimit as characterLimit, inputDigest, sha256 };
 let artifactIdentity;
 export function sharedEditorialRubric() {
@@ -81,6 +81,18 @@ export async function serializeReview(raw, reading, reviewer, recordedRubric) {
       proposal: note.proposal ?? null, sourceMatch: note.sourceMatch ?? null,
       speaker: note.speaker ?? null, independentClaim: note.independentClaim === true };
   });
+  const reportingDecision = reading.reportingDecision;
+  if (reportingDecision) {
+    draftPassage(reportingDecision.passage);
+    const citation = reportingDecision.evidence;
+    if (citation) {
+      const lines = sourceLines.get(citation.name);
+      const anchored = lines && locate(lines,citation);
+      if (!anchored || anchored.start !== citation.start || anchored.end !== citation.end) {
+        throw new Error("The reporting decision cites different source words.");
+      }
+    }
+  }
   const incomplete = reading.factCheckIncomplete === true;
   const factCheck = {status:!records.length ? "no-source" : incomplete ? "partial" : "complete",
     incomplete, sourceName:records.length ? records.map(record => record.name).join(" · ") : null, claims};
@@ -96,6 +108,7 @@ export async function serializeReview(raw, reading, reviewer, recordedRubric) {
   ]);
   if (reading.inputHash !== inputHash) throw new Error("This reading belongs to a different draft, assignment or source.");
   return { ...meta, draftId: input.draftId, inputHash, draftHash, genre: reading.genre,
+    ...(reportingDecision ? {reportingDecision} : {}),
     ...(reading.writerAnswer ? {writerAnswer:reading.writerAnswer} : {}),
     paragraphCount: reading.paragraphCount, profile, factCheck, findings, structure,
     ...(input.coverage ? {coverage:input.coverage} : {}),

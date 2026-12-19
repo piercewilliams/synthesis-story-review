@@ -28,7 +28,7 @@ function button(label,fn,primary=false) {
   return control;
 }
 function focusReading(host) {
-  const title=host.querySelector(".draft-score-summary h3");
+  const title=host.querySelector(".reporting-decision h3, .draft-score-summary h3");
   title.focus({preventScroll:true});
   title.scrollIntoView({block:"start"});
 }

@@ -45,11 +45,13 @@ export async function serviceReading(raw, result) {
   }
   if (result.structure && !result.structure.passages?.every(atDraft)) invalid();
   const answer=result.writerAnswer;
+  const decision=result.reportingDecision;
+  if (decision && (!atDraft(decision.passage) || (decision.evidence && !evidence(decision.evidence)))) invalid();
   if (answer?.passage && !atDraft(answer.passage)) invalid();
   if (answer?.evidence && !evidence(answer.evidence)) invalid();
   const profile=result.profile.map(row=>({...row,relatedFact:facts.find(f=>row.start<f.end && row.end>f.start && f.kind!=="viewpoint")}));
   return {inputHash:result.inputHash,genre:result.genre,paragraphCount:lines.length,profile,average:storyAverage(profile),
     facts,findings:[...facts,...editorial],plan:result.editing.suggestions,structure:result.structure,omitted:0,
     factCheckIncomplete:result.factCheck.incomplete,sourceName:records.map(r=>r.name).join(" · "),sourceRecords:records,
-    recordText:records.map(r=>r.text).join("\n\n"),writerAnswer:answer,coverage:input.coverage,excerpt:input.excerpt};
+    recordText:records.map(r=>r.text).join("\n\n"),writerAnswer:answer,reportingDecision:decision,coverage:input.coverage,excerpt:input.excerpt};
 }

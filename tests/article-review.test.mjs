@@ -11,6 +11,84 @@ import { runInNewContext } from "node:vm";
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import { libraryStory } from "../library-reading.mjs";
+import { footbridge } from "../footbridge-reading.mjs";
+import { retainReporting } from "../hosting/source-retention.mjs";
+
+test("a reporting decision distinguishes what the notice settles from what a walker still needs", async () => {
+  const input = {draftId:"crossing",...footbridge.input};
+  const passage = {paragraph:1,quote:"Walking across Mill Street on Tuesday morning?"};
+  const evidence = {name:input.source.name,paragraph:1,quote:input.source.text.split("\n")[0]};
+  const followUp = {who:"Public works",question:"Where does the detour start on each approach?",
+    impact:"If the signs start before the bridge, tell walkers where to turn."};
+  const decision = {passage,evidence,action:"Put the Tuesday footbridge closure and hours first.",
+    why:"People need to know which crossing they cannot use.",followUp};
+  const run = (reportingDecision,facts=footbridge.reply.facts) => readArticle(input, async request=>{
+    assert.match(request.systemPrompt,/reportingDecision/);
+    assert.ok(!request.userPrompt.includes(followUp.question));
+    return JSON.stringify({...footbridge.reply,facts,reportingDecision});
+  });
+  const reading = await run(decision);
+  assert.equal(reading.profile.length,5);
+  assert.equal(reading.reportingDecision.passage.start,0);
+  assert.equal(reading.reportingDecision.evidence.quote,evidence.quote);
+  assert.deepEqual(reading.reportingDecision.followUp,followUp);
+  const result = await serializeReview(input,reading,{provider:"fixture",model:"saved"});
+  assert.deepEqual(result.reportingDecision,reading.reportingDecision);
+  assert.equal(retainReporting(input,result).review.reportingDecision,undefined);
+  assert.deepEqual(retainReporting(input,result,{mode:"excerpts",excerpts:[evidence]}).review.reportingDecision,result.reportingDecision);
+  const omitted = await run({...decision,followUp:null});
+  assert.match(omitted.reportingDecision.followUp.question,/each direction/);
+  // Without an independent pair of citations there is no fallback to repair a bad lead.
+  const noRoute = await run({...decision,followUp:null},[]);
+  assert.equal(noRoute.reportingDecision.followUp,undefined);
+  for (const bad of [null,{...decision,evidence:{...evidence,quote:"A new road opens."}},
+    {...decision,passage:{...passage,paragraph:7}}, {...decision,followUp:{...followUp,who:""}},
+    {...decision,evidence:null,followUp:null}, {...decision,evidence:{...evidence,name:"A different notice"}}]) {
+    assert.equal((await run(bad,[])).reportingDecision,undefined);
+  }
+});
+
+test("a reporting decision uses both cited counts and retires the question when a headcount arrives",async()=>{
+  const lead="The change brought twice as many visitors to the exhibition.";
+  const detail="Staff recorded 46 visits on Sunday and 23 visits on Saturday.";
+  const cited="Saturday had 23 visits. Sunday had 46 visits.";
+  const record=cited+" Both totals include repeat visits. Counters do not identify people.";
+  const ask=async(text,second=[],wording=lead,quote=cited)=>{
+    const input={draftId:"exhibition",genre:"Report",draft:wording+"\n\n"+detail,
+      sources:[{name:"Tally",text},...second]};
+    const reply={...footbridge.reply,plan:[],findings:[],structure:null,
+      profile:footbridge.reply.profile.map(item=>({...item,paragraph:2,quote:detail})),
+      facts:[{kind:"supported",paragraph:2,quote:detail,reason:"Each date matches its total.",
+        evidence:{name:"Tally",paragraph:1,quote}}]};
+    const reading=await readArticle(input,async()=>JSON.stringify(reply));
+    return serializeReview(input,reading,{provider:"fixture",model:"saved"});
+  };
+  const reading=await ask(record);
+  const decision=reading.reportingDecision;
+  assert.equal(decision.passage.quote,lead);
+  assert.equal(decision.evidence.quote,record);
+  assert.match(decision.followUp.question,/distinct visitors/);
+  assert.equal(reading.editing.suggestions[0].direction,decision.action);
+  assert.equal((await ask(cited)).reportingDecision,undefined);
+  assert.equal((await ask(record,[],lead,"Sunday had 46 visits.")).reportingDecision,undefined);
+  assert.equal((await ask(record,[],lead.replace("visitors","visits"))).reportingDecision,undefined);
+  assert.equal((await ask(record,[{name:"Tickets",text:"There were 34 distinct visitors on Sunday and 17 on Saturday."}])).reportingDecision,undefined);
+  assert.equal((await ask(record.replace("23","22"),[],lead,cited.replace("23","22"))).reportingDecision,undefined);
+});
+
+test("an unanswered question without a record stays separate from the five scores",async()=>{
+  const {draft}=libraryStory.input;
+  const passage={paragraph:2,quote:"Longer Thursday hours brought twice as many people to the library."};
+  const followUp={who:"The man at the scanner",question:"What did staying open later let you do?",
+    impact:"His answer could give the story a more precise opening."};
+  const issue={passage,action:"Check the basis for the comparison.",why:"An entry count may include repeat visits.",followUp};
+  const run=decision=>readArticle({draft,genre:"Report"},async()=>JSON.stringify({...libraryStory.reply,facts:[],reportingDecision:decision}));
+  const reading=await run(issue);
+  assert.deepEqual(reading.reportingDecision.followUp,followUp);
+  assert.equal(reading.reportingDecision.evidence,undefined);
+  assert.deepEqual(reading.profile,(await run(null)).profile);
+  assert.equal((await run({...issue,evidence:{name:"Log",quote:passage.quote,paragraph:2}})).reportingDecision,undefined);
+});
 
 const draft = "On Monday the ferry logged 24 crossings.\n\nThe second boat carried the mail.";
 const source = { name: "Monday ledger", text: "Monday: 21 crossings." };

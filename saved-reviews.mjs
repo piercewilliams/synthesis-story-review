@@ -1,4 +1,4 @@
-import { factLabels, passageToKeep, reportingPriority, writerQuestionPanel } from "./article-view.mjs";
+import { factLabels, passageToKeep, reportingPanel, reportingPriority, writerQuestionPanel } from "./article-view.mjs";
 import { reportingRecords } from "./reporting-sources.mjs";
 
 const endpoint = new URL("api/saved-reviews", import.meta.url);
@@ -119,7 +119,7 @@ function reportingChoice(form, copy) {
   addMode("none", "Save no reporting attachment");
   modeFields.get("none").checked = true;
   const seen = new Set();
-  for (const evidence of [...copy.facts.map(note => note.evidence),copy.answerEvidence]) {
+  for (const evidence of [...copy.facts.map(note => note.evidence),copy.answerEvidence,copy.decisionEvidence]) {
     if (!evidence?.quote) continue;
     const key = JSON.stringify([evidence.name,evidence.paragraph,evidence.quote]);
     if (seen.has(key)) continue;
@@ -377,6 +377,7 @@ function ownerView(record) {
   const standalone = record.mode === "standalone";
   const section = element("section");
   section.setAttribute("aria-label","Saved findings");
+  if (record.review.reportingDecision) section.append(reportingPanel(record.review.reportingDecision));
   section.append(element("h2","Your five findings"),element("p","Open a rating to read the original passage and the editor’s reasoning."));
   if (record.review.editing?.mean != null) {
     section.append(element("p","Average of the five ratings · " + record.review.editing.mean + "/100", "saved-score"));

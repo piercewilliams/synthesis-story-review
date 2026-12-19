@@ -460,7 +460,9 @@ function unknownCount(claim, evidence) {
 
 // A tally of repeat entries and a count of people can have the same numeral.
 // Bind both units to that numeral, and read past a clipped source quotation.
-const headcount = new RegExp("\\b(" + integerText + ") (?:distinct |different |unique |individual )?(?:people|visitors|attendees|guests|residents)(?=[\\s.,!?]|$)", "iu");
+const personUnits = "(?:people|visitors|attendees|guests|residents|patrons|swimmers|passengers|riders|customers|participants)";
+const headcount = new RegExp("\\b(" + integerText + ") (?:distinct |different |unique |individual )?"+personUnits+"(?=[\\s.,!?]|$)", "iu");
+const peopleComparison = new RegExp("\\b(?:as many|more|fewer) (?:different |distinct |unique )?"+personUnits+"\\b","iu");
 const entryCount = new RegExp("\\b(" + integerText + ") (?:gate entries|entries|visits|admissions|check-ins|trips through the (?:door|gate|turnstile))\\b", "iu");
 const includesReturns = /^[, ]+including (?:repeat (?:visits|entries|check-ins|admissions)|return visits|(?:anyone|people|visitors) who (?:came back in|returned|re-entered))\b/iu;
 const uncertainTally = /\?|\b(?:no|never|not|if|would|might|could|target|goal|forecast|projection|projected|expect(?:ed)?|up to|at (?:most|least)|(?:more|fewer|less) than)\b|n[’']t\b/iu;
@@ -468,6 +470,210 @@ function countValue(text) {
   if (/^\d/u.test(text)) return Number(text.replaceAll(",",""));
   return text.toLowerCase().split(/[ -]/u).reduce((n,w)=>w==="hundred" ? n*100 : n+integers[w],0);
 }
+
+// Sometimes a reviewer supplies a shortened citation that we cannot
+// verify. Never repair that citation. A separate count limitation can
+// still be quoted if a single record matches both units, dates and totals.
+const repeatWarning = /\b(?:including (?:repeat (?:entries|visits|admissions|check-ins)|return visits|a return by (?:the )?same (?:person|visitor))|(?:does|do) not (?:count|identify) (?:distinct |individual |unique )?(?:people|visitors))\b/iu;
+function datedTallies(facts,records) {
+  const day="(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)";
+  const count="(\\d[\\d,]*) (visits|entries|admissions|check-ins)";
+  const byDay=new RegExp("\\b"+count+" on ("+day+")\\b","giu");
+  const inLog=new RegExp("\\b("+day+") (?:saw|had|recorded|logged) "+count+"\\b","giu");
+  const pairs=facts.filter(f=>["unconfirmed","fact-to-check"].includes(f.kind) && !f.evidence)
+    .map(f=>[...f.quote.matchAll(byDay)]).filter(pair=>pair.length===2);
+  if (pairs.length!==1) return;
+  const [a,b]=pairs[0];
+  if (a[2]!==b[2] || a[3]===b[3] || countValue(a[1])===countValue(b[1])) return;
+  const matches=[];
+  for (const record of records) {
+    for (const [i,{text}] of paragraphs(record.text).entries()) {
+      if (text.length>480 || !repeatWarning.test(text)) continue;
+      const rows=[...text.matchAll(inLog)];
+      if (rows.length!==2 || ![a,b].every(([,value,unit,date])=>rows.some(([,when,n,what])=>
+        date===when && unit===what && countValue(value)===countValue(n)))) continue;
+      matches.push({name:record.name,paragraph:i+1,quote:text});
+    }
+  }
+  if (matches.length===1) return matches[0];
+}
+
+// A review can anchor both tallies in a later paragraph yet never examine
+// the people comparison above them. Require a single matching pair and
+// an explicit limitation in that very record. Do not infer a headcount.
+export function comparisonRecord(comparison, facts, records) {
+  if (!comparison || !peopleComparison.test(comparison.quote)) return;
+  if (records.some(record => headcount.test(record.text))) return;
+  const matches = [];
+  for (const {evidence,proposal,quote} of facts) {
+    if (proposal?.kind !== "supported" || !evidence || !entryCount.test(quote)) continue;
+    const record = citationRecord(records,evidence);
+    if (!record) continue;
+    const lines = paragraphs(record.text);
+    if (!locate(lines,evidence)) continue;
+    const text = lines[evidence.paragraph-1].text;
+    if (text.length > 480 || !repeatWarning.test(text)) continue;
+    const values = [...text.matchAll(new RegExp(entryCount.source,"giu"))].map(m => countValue(m[1]));
+    const cited = [...evidence.quote.matchAll(new RegExp(entryCount.source,"giu"))].map(m => countValue(m[1]));
+    const figures = new Set([...quote.matchAll(/\b\d[\d,]*\b/gu)].map(m => countValue(m[0])));
+    if (values.length !== 2 || values[0] === values[1] ||
+        !values.every(n => Number.isSafeInteger(n) && n > 0 && figures.has(n) && cited.includes(n))) continue;
+    matches.push({name:record.name,paragraph:evidence.paragraph,quote:text});
+  }
+  if (matches.length === 1) return matches[0];
+  if (!matches.length) return datedTallies(facts,records);
+}
+
+// A remark on some other subject is not an account of access. Require
+// an effect and a link to this participant in the same sentence or in
+// an interview identified by its source label.
+function hasHoursAccount(person, name, lines, records) {
+  const role = new RegExp("\\b"+person+"\\b","iu");
+  const identifies = text => (name && text.toLowerCase().includes(name.toLowerCase())) || role.test(text);
+  function explains(text, attributed=false) {
+    for (const {segment} of sentences(text)) {
+      if (segment.includes("?") || (!attributed && !identifies(segment))) continue;
+      const hours = /\b(?:extra|later|longer|extended|new|evening|additional|expanded) (?:[\p{L}-]+ ){0,2}(?:hours|opening|time|access|schedule)\b/iu;
+      const impact = /\b(?:let|allows?|allowed|enables?|enabled|meant|means|helped|gave|made (?:no |a |little )?difference|made it (?:possible|easier|harder)|could(?:n['’]t)?|was able to|had time (?:for|to)|still (?:can['’]t|cannot)|too late|too early|thanks to|no longer)\b/iu;
+      if (impact.test(segment) && (hours.test(segment) ||
+          /\b(?:after (?:work|school|(?:my|her|his|their) shift)|before (?:work|school)|past closing|for the first time since)\b/iu.test(segment))) return true;
+    }
+    return false;
+  }
+  return lines.some(line=>explains(line.text)) || records.some(record=>
+    explains(record.text,identifies(record.name) && /\b(?:interview|statement|account|conversation)\b/iu.test(record.name)) ||
+    record.text.split(/\r?\n/u).some(line=>{
+      const split=line.indexOf(":");
+      return split>0 && split<100 && identifies(line.slice(0,split)) && explains(line.slice(split+1),true);
+    }));
+}
+
+// Follow the person in the story rather than assuming a fixed paragraph
+// order. Keep an uncertain identity at the level of a role.
+export function hoursFollowUp(comparison, lines, records) {
+  if (!/\b(?:longer|extra|extended|expanded|additional) (?:[\p{L}-]+ ){0,2}hours\b/iu.test(comparison.quote)) return;
+  const story=lines.map(line=>line.text.replace(comparison.quote,"")).join("\n");
+  const participant = /\b(man|woman|person|visitor|customer|resident|passenger|commuter|student|worker|parent|nurse|teacher|driver|reader|patient|guest|swimmer|shopper|patron|rider)(s?)\b/giu;
+  const roles = new Map();
+  for (const mention of story.matchAll(participant)) {
+    const role=mention[1].toLowerCase();
+    const entry=roles.get(role) ?? {count:0,plural:false};
+    entry.count++;
+    entry.plural ||= Boolean(mention[2]);
+    roles.set(role,entry);
+  }
+  const observer = story.match(/\b(?:attendant|clerk|coach|instructor|librarian|manager|receptionist|supervisor|volunteer)\b/iu)?.[0]?.toLowerCase();
+  const sources=[];
+  for (const [role,{count,plural}] of roles) {
+    const names=[...story.matchAll(new RegExp("(?:^|[\\s“])([\\p{Lu}][\\p{L}’-]+ [\\p{Lu}][\\p{L}’-]+), an? "+role+"\\b","gu"))];
+    const named=names.length===1 && !plural ? names[0][1] : undefined;
+    if (!named && count<2 && !plural) continue;
+    const scenes=[...story.matchAll(new RegExp("\\bthe "+role+" (?:at|by|near|beside) the [\\p{L}’-]{2,40}\\b","giu"))];
+    const situated=!plural && scenes.length===1 ? scenes[0][0].toLowerCase() : undefined;
+    const generic=(/^[aeiou]/u.test(role) ? "an " : "a ")+role;
+    sources.push({role,named,who:named ?? situated ?? generic,rank:named ? 3 : situated ? 2 : plural ? 0 : 1});
+  }
+  sources.sort((a,b)=>b.rank-a.rank);
+  const first=sources[0];
+  if (!first || (!observer && !first.named && first.rank<2)) return;
+  const ambiguous=sources[1]?.rank===first.rank;
+  if (hasHoursAccount(first.role,first.named,lines,records)) return;
+  const observe=observer ? "Check what the "+observer+" saw. " : "";
+  return {who:ambiguous ? "someone who used the later hours" : first.who,
+    question:"What, if anything, did the extra time let you do?",
+    impact:observe+"If the hours made a difference, you could open with that experience and keep the closing scene."};
+}
+
+const bothApproaches = "Where does someone coming from each direction join the alternate route?";
+// A clock time or meeting place gives no directions. Count distinct
+// approaches across the submitted draft and records, not the number of
+// sentences that happen to mention a turn.
+function openApproach(texts) {
+  const opposite = {north:"south",south:"north",east:"west",west:"east"};
+  const sides=new Set();
+  let turn=false;
+  for (const text of texts) {
+    for (const {segment} of sentences(text)) {
+      if (/\?|\b(?:unknown|unclear|not yet|to be confirmed)\b/iu.test(segment)) continue;
+      const instruction = /\b(?:turn (?:left|right|at)|follow .{1,60} (?:to|until)|join (?:the )?(?:detour|diversion|route)|(?:detour|diversion|route) (?:starts?|begins?) (?:at|beside|near|by|from|outside|opposite) (?!\d|noon\b|midnight\b|dawn\b|dusk\b))\b/iu;
+      if (!instruction.test(segment)) continue;
+      if (/\b(?:both|either|each) (?:sides?|directions?|approaches|ends?)\b|\bturn at the [\p{L} -]{1,35} or the [\p{L}’-]+/iu.test(segment)) return null;
+      turn=true;
+      for (const match of segment.matchAll(/\b(?:(?:from|on|in|at) (?:the )?(north|south|east|west)(?:ern)?\b|(north|south|east|west)(?:ern)? (?:approach|side|end)\b)/giu)) {
+        sides.add((match[1] ?? match[2]).toLowerCase());
+      }
+    }
+  }
+  for (const side of sides) if (sides.has(opposite[side])) return null;
+  if (sides.size===1) {
+    const [known]=sides;
+    return "Where do walkers coming from the "+opposite[known]+" join the diversion?";
+  }
+  return turn ? "Where do walkers coming from the other side join the diversion?" : bothApproaches;
+}
+
+// A combined time and route may have been split into two pending source
+// comparisons. Use a matching window to locate the notice, never to mark
+// either passage as confirmed on the reporter's behalf.
+function sameWindow(claim,notice) {
+  const times=text=>Array.from(text.matchAll(new RegExp(clockTime,"giu")),m=>m[0].toLowerCase().replace(/[\s.]/gu,""));
+  const cited=times(claim), actual=times(notice);
+  return cited.length===2 && actual.length===2 && cited.every((time,i)=>time===actual[i]);
+}
+
+// Keep the sourced closure independent from a gap in the directions.
+export function serviceNoticeGap(draft, lines, facts, records, lead) {
+  const stated = /\b(?:clos(?:e[ds]?|ing|ure)|shut|blocked|unavailable|out of service|off limits|can(?:no|’|')t use|impassable)\b/iu.test(draft);
+  const diversion = /\b(?:detour|diversion|(?:alternate|alternative|signed|replacement) route)\b/iu;
+  const anchored = facts.filter(f=>f.evidence && (f.proposal?.kind==="supported" ||
+    (f.independentClaim && f.kind==="source-match" && f.sourceMatch==="pending")));
+  const routes = anchored.filter(f=>diversion.test(f.quote) && diversion.test(f.evidence.quote));
+  if (routes.length !== 1) return;
+  const route = routes[0];
+  const record = citationRecord(records,route.evidence);
+  if (!record) return;
+  const source = paragraphs(record.text);
+  const closures = source.filter(line=>/\b(?:will close|will be closed|closes)\b/iu.test(line.text));
+  if (closures.length !== 1) return;
+  const text = closures[0].text;
+  if (text.length > 230 || /\b(?:may|might|if|unless|except|expect|plan|propos\w*|cancel\w*)\b|\?/iu.test(text)) return;
+  const paragraph = source.indexOf(closures[0])+1;
+  const timing = anchored.find(f=>f!==route && f.evidence.name===record.name && f.evidence.paragraph===paragraph &&
+    clockTime.test(f.quote) && clockTime.test(f.evidence.quote));
+  if (!timing || timing.start > route.start || route.start-timing.end > 100) return;
+  if ((timing.independentClaim || route.independentClaim) && !sameWindow(timing.quote,text)) return;
+  const index = lines.findIndex(line=>line.start<=timing.start && line.start+line.text.length>=route.end);
+  if (index<0 || index>2) return;
+  const question = openApproach([draft,...records.map(r=>r.text)]);
+  if (lead) {
+    // Only supplement a lead about this closure. Keep the model's more
+    // specific question until a reader can already locate one or both turns.
+    if (lead.evidence?.name!==record.name || lead.evidence.paragraph!==paragraph ||
+        !/\b(?:clos(?:e[ds]?|ing|ure)|shut|blocked|unavailable)\b/iu.test(lead.action)) return;
+    const asked=lead.followUp?.question;
+    if (asked && (question===bothApproaches ||
+      !/\b(?:approach(?:es)?|directions?|turns?|sides?|join|enter|detour|diversion)\b/iu.test(asked))) return lead;
+  } else if (stated && !question) return;
+  const publicWay = /\b(?:footbridge|bridge|road|street|walkway|sidewalk|cycleway|crossing|pavement)\b/iu.test(text);
+  const decision = lead ? {...lead} : stated ? {
+    passage:{paragraph:index+1,quote:route.quote},
+    action:"Keep the closure and timing. Check where walkers join the diversion.",
+    why:"A reader approaching from the other side may need a different turn.",
+    evidence:route.evidence
+  } : {
+    passage:{paragraph:index+1,quote:draft.slice(timing.start,route.end)},
+    action:"Name what closes before giving the diversion. Keep the hours and the route.",
+    why:"Readers need to know whether the closure affects their trip.",
+    evidence:{name:record.name,paragraph,quote:text}
+  };
+  if (!question) delete decision.followUp;
+  else decision.followUp={
+    who:publicWay ? "public works or the route operator" : "the office responsible for the diversion",
+    question,impact:"If the turns differ, give a starting point for each approach."
+  };
+  return decision;
+}
+
 function repeatEntryLimit(claim, evidence, record) {
   const people = headcount.exec(claim);
   if (!evidence || !people || people.index !== 0 || uncertainTally.test(claim) || headcount.test(record)) return;
@@ -483,6 +689,21 @@ function repeatEntryLimit(claim, evidence, record) {
       reason:"The tally records " + tally[0] + ". A visitor who returned could count more than once.",
       action:"Use the figure for entries or check how many distinct visitors came."};
   }
+}
+
+// A promise of a match need not mean every amount qualifies in full.
+// Only open the question for a bare promise about this very same benefit.
+function missingTerms(quote,evidence,records) {
+  if (!evidence || /\b(?:might|may|could|unless|not|if|up to)\b|\?/iu.test(quote)) return;
+  const claim = /\bdouble (?:the (?:amount|value) of )?(?:each|every|all) ((?:[\p{L}-]+ ){0,2}[\p{L}-]+)/iu.exec(quote);
+  if (!claim) return;
+  const offer = /\b(?:will|can) match ([\p{L}-]+(?: [\p{L}-]+){0,2})/iu.exec(evidence.quote);
+  if (!offer) return;
+  const nouns = phrase=>phrase.toLowerCase().split(" ").map(w=>w.replace(/s$/u,""));
+  const wanted=nouns(claim[1]), actual=nouns(offer[1]);
+  if (!wanted.some((word,i)=>word===actual[i] && /^(?:donation|contribution|gift|deposit|grant|payment|credit|voucher|pledge|saving)$/u.test(word) &&
+    wanted.slice(0,i).every((w,j)=>actual[j]===w))) return;
+  return !records.some(record=>/\b(?:every|each|all|no limit|in full|full amount|double[ds]?|up to|cap(?:ped)?|limit(?:ed)?|maximum|except|eligible|per (?:person|household|donor))\b|[$€£%]|\d\s*:\s*\d/iu.test(record.text));
 }
 
 // A minimum period of continuity does not establish the last day of service.
@@ -602,23 +823,60 @@ function endorsesHeadcount(sentence,entry) {
     (declaresKnowledge.test(sentence) && /\b(?:attendance|headcount)\b/iu.test(sentence));
 }
 
-export function adviceLimit(passage,words,lines,facts,records) {
+const stairDetail = /\b(?:step[- ]free|no (?:stairs|steps)|without (?:stairs|steps)|stairless)\b/iu;
+const broaderAccess = /\b(?:(?:fully|universally|wheelchair|completely)[- ]accessible|accessible (?:for|to) (?:everyone|all|wheelchair users)|(?:route|detour|path|entrance|journey|crossing|facility) is (?:viable|suitable|usable|safe|accessible)|(?:wheelchair users|everyone|all visitors) can (?:use|take|navigate|access))\b/iu;
+function accessFeatureLimit(segment,cited) {
+  if (!broaderAccess.test(segment) || cautiousAdvice.test(segment.replace(stairDetail,""))) return;
+  const details = cited.filter(f=>stairDetail.test(f.quote) && stairDetail.test(f.evidence.quote));
+  if (!details.length || cited.some(f=>broaderAccess.test(f.evidence.quote))) return;
+  return {evidence:details[0].evidence,
+    reason:"The record confirms there are no stairs. That detail helps readers plan, but it cannot establish whether the route meets every access need.",
+    action:"Keep the detail about stairs. Check any broader access claim against the reporting."};
+}
+
+// A gesture or object can be worth keeping without proving a feeling or
+// personal history. A visual background alone does not describe a person.
+const attributedBackground = /\b(?:signals?|reveals?|suggests?|implies|shows?|conveys?|indicates?|establishes?|betrays?|confirms?|tells us about)\b[^.!?]{0,65}\b(?:his|her|their|[\p{L}-]+['’]s)\s+(?:[\p{L}-]+\s+){0,2}(background|occupation|profession|trade|social class|income|upbringing|personal history)\b/iu;
+const attributedFeeling = /\b(?:(?:his|her|their|[\p{L}]+['’]s)\s+(?:own\s+)?(desperation|anxiety|fear|relief|anger|grief|shame|frustration|distress|excitement|embarrassment|nervousness)|(?:he|she|they|[\p{L}]+)\s+(?:feels?|felt|was|were)\s+(?:clearly\s+)?(desperate|anxious|afraid|relieved|angry|ashamed|frustrated|distressed|excited|embarrassed|nervous))\b/iu;
+function observationLimit(segment,passage,cited) {
+  const feeling=attributedFeeling.exec(segment);
+  const background=attributedBackground.exec(segment);
+  if ((!feeling && !background) || /\?|\b(?:ask|verify|whether|avoid|cannot|never|might|may|could|don’t|not|doesn['’]t|can['’]t)\b/iu.test(segment)) return;
+  const word=background?.[1] ?? feeling[1] ?? feeling[2];
+  if ([passage.quote,...cited.map(f=>f.evidence.quote)].some(quote=>new RegExp("\\b"+word+"\\b","iu").test(quote))) return;
+  if (background) return {
+    reason:"The detail helps readers picture the scene. It alone cannot tell them the person’s history.",
+    action:"Keep the observed detail. If the person’s experience matters here, ask about it and attribute the answer."
+  };
+  return {
+    reason:"The reader can picture what the reporter observed. The detail alone cannot tell us how the person felt.",
+    action:"Keep the observation. If the person’s feelings matter, ask how they felt and attribute the answer."
+  };
+}
+
+const inferredImpact = /\b(?:(?:quantif(?:y|ies)|measur(?:e|es)|show(?:s)?) the (?:effect|impact)|(?:growth|increase|rise) in (?:traffic|usage|attendance|visitors)|(?:larger|bigger|increased) (?:crowd|traffic|attendance))\b/iu;
+export function adviceLimit(passage,words,lines,facts,records,comparison) {
   if (!words || !passage) return;
   const entry = facts.find(f => f.entryLimit && overlaps(f,passage))?.entryLimit;
-  if (!entry && records.length !== 1) return;
   const line = lines[passage.paragraph - 1];
   if (!line) return;
   const nearby = records.length !== 1 ? [] : facts.filter(f => f.proposal?.kind === "supported" && f.evidence?.name === records[0].name &&
     f.start >= line.start && f.end <= line.start + line.text.length);
-  const cited = nearby.filter(f => overlaps(f,passage));
-  if (!entry && !cited.length) return;
+  const cited = facts.filter(f=>f.proposal?.kind==="supported" && f.evidence && overlaps(f,passage));
+  if (!entry && !cited.length && !attributedFeeling.test(words) && !attributedBackground.test(words) && !inferredImpact.test(words)) return;
   let limit;
   const parts = [];
   for (const {segment} of sentences(words)) {
-    let issue;
-    if (!cautiousAdvice.test(segment)) {
+    let issue=observationLimit(segment,passage,cited) ?? accessFeatureLimit(segment,cited);
+    if (!issue && !cautiousAdvice.test(segment)) {
       if (endorsesHeadcount(segment,entry)) issue = entry;
-      else for (const fact of cited) {
+      else if (comparison && inferredImpact.test(segment)) {
+        const evidence=comparisonRecord(comparison,facts.filter(f=>overlaps(passage,f)),records);
+        if (evidence) issue={evidence,
+          reason:"These totals describe visits. They cannot establish how many people came or what caused the difference.",
+          action:"Give each total and its counting period. Check for a separate headcount before describing a change in turnout."};
+      }
+      if (!issue && records.length===1) for (const fact of cited) {
         issue = scheduleLimit(segment,fact,nearby,records[0].text) ?? accessLimit(segment,fact,nearby,records[0].text);
         if (issue) break;
       }
@@ -843,6 +1101,15 @@ function compareGameRecords(draft, records) {
   });
 }
 
+// The same operation on two different objects does not by itself make
+// the accounts incompatible. Leave a question rather than swapping nouns.
+function differentSubjects(claim,quote) {
+  const passive=/\bthe ([\p{L}-]+) (?:was|were|had been|has been|have been) ([\p{L}-]+ed)\b/iu;
+  const a=passive.exec(claim.toLowerCase()), b=passive.exec(quote.toLowerCase());
+  return a && b && a[1]!==b[1] && a[2].replace(/^re/u,"")===b[2].replace(/^re/u,"") &&
+    !quote.toLowerCase().includes(a[1]) && !/\b(?:instead|only|never|not|but)\b/iu.test(quote);
+}
+
 export async function recordFindings(draft, record, reply, draftLines = paragraphs(draft), recordLines, checkGames = true) {
   const sources = Array.isArray(record) ? record : [record];
   const records = sources.map(item => ({...item,lines:recordLines ?? paragraphs(item.text)}));
@@ -901,6 +1168,15 @@ export async function recordFindings(draft, record, reply, draftLines = paragrap
         note.kind = "unconfirmed";
         note.countLimit = true;
         note.reason = "The record leaves the number of " + unit + " open. Can you verify that figure with a separate tally?";
+        note.evidence = evidence;
+      } else if (raw.kind === "contradicted" && evidence && differentSubjects(passage.quote,evidence.quote)) {
+        note.kind = "unconfirmed";
+        note.subjectQuestion = true;
+        note.reason = "These passages describe different subjects. What supports the detail in your draft?";
+      } else if (raw.kind === "supported" && missingTerms(passage.quote,evidence,records)) {
+        note.kind = "unconfirmed";
+        note.termsQuestion = true;
+        note.reason = "The offer mentions a match. Readers still need the rate, who qualifies and any limit before counting on twice the value.";
         note.evidence = evidence;
       } else if (raw.kind !== "advice" && promisesOnlyConsideration(passage.quote, evidence)) {
         note.kind = "unconfirmed";
@@ -977,6 +1253,7 @@ export function editorialRecord(reading, {editorVersion, reviewer} = {}) {
       : "Compared only with the named reporting record. The editor decides whether it applies.",
     factCheckIncomplete: reading.factCheckIncomplete,
     sourceName: reading.sourceName, takeaway: reading.takeaway, omitted: reading.omitted,
+    ...(reading.reportingDecision ? {reportingDecision:reading.reportingDecision} : {}),
     ...(reading.writerAnswer ? {writerAnswer:reading.writerAnswer} : {}),
     ...(reading.coverage ? {coverage:reading.coverage} : {}),
     unmatchedEvidence: reading.unmatchedEvidence, reportedMiss: reading.reportedMiss || "",

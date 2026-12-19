@@ -951,6 +951,40 @@ export function writerQuestionPanel(answer, locatePassage) {
   return section;
 }
 
+export function reportingPanel(decision, locatePassage) {
+  const {passage,evidence,followUp} = decision;
+  const panel = el("section",null,"reporting-decision");
+  panel.setAttribute("aria-label","Start with the reporting");
+  const title = el("h3",decision.action);
+  title.tabIndex = -1;
+  panel.append(el("p","Start with the reporting","reporting-label"),title,el("p",decision.why));
+  const columns = el("div",null,"reporting-columns");
+  const draft = el("div");
+  draft.append(el("h4","Your draft · paragraph " + passage.paragraph),el("blockquote",passage.quote));
+  if (locatePassage) {
+    const go = button("Show this passage","score-link");
+    const status = el("p",null,"form-help");
+    status.setAttribute("role","status");
+    go.addEventListener("click",()=>{
+      status.textContent = locatePassage(passage) ? "" : "The quoted words are from the draft you submitted. This passage has changed.";
+    });
+    draft.append(go,status);
+  }
+  columns.append(draft);
+  if (evidence) {
+    const record = el("div");
+    record.append(el("h4",evidence.name+" · paragraph "+evidence.paragraph),el("blockquote",evidence.quote));
+    columns.append(record);
+  }
+  panel.append(columns);
+  if (followUp) {
+    const question = el("div",null,"reporting-follow-up");
+    question.append(el("h4","A question for "+followUp.who),el("p",followUp.question,"reporting-question"),el("p",followUp.impact));
+    panel.append(question);
+  }
+  return panel;
+}
+
 function editorDesk(reading, textarea, workflow, showAxis, previous, revision, scorecard) {
   const box = el("section", null, "editor-desk");
   box.setAttribute("aria-label", "Your editing plan");
@@ -1011,15 +1045,15 @@ function editorDesk(reading, textarea, workflow, showAxis, previous, revision, s
   body.append(actions);
   actions.append(remaining);
   const material = materialPanel(reading.coverage,textarea.value,reading.sourceName);
-  box.append(summary);
-  if (reading.writerAnswer) {
-    box.append(writerQuestionPanel(reading.writerAnswer, passage => {
-      const range = workflow.draft.range(passage);
-      if (!range || range.changed || textarea.value !== workflow.draft.text) return false;
-      workflow.find(passage);
-      return true;
-    }));
+  function findPassage(passage) {
+    const range = workflow.draft.range(passage);
+    if (!range || range.changed || textarea.value !== workflow.draft.text) return false;
+    workflow.find(passage);
+    return true;
   }
+  if (reading.reportingDecision) box.append(reportingPanel(reading.reportingDecision,findPassage));
+  box.append(summary);
+  if (reading.writerAnswer) box.append(writerQuestionPanel(reading.writerAnswer,findPassage));
   if(revision) box.append(revisionComparison(revision.changes ?? revision.change,revision.conditions,previous,reading,revision.restore));
   box.append(firstRead);
   if (shortScreen) box.append(radarLink);
