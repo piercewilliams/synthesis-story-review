@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Synthesis Story Review
  * Description: Get AI feedback in the WordPress block editor. Check a claim against your reporting and choose which edits to make, adapt or undo.
- * Version: 0.2.1
+ * Version: 0.3.0
  * Requires at least: 7.0
  * Requires PHP: 7.4
  * Author: Synthesis Engineering
@@ -12,7 +12,7 @@
 namespace Synthesis\StoryReview;
 defined( 'ABSPATH' ) || exit;
 
-const VERSION = '0.2.1';
+const VERSION = '0.3.0';
 const SETTINGS = 'synthesis_story_review_settings';
 const API = 'synthesis-story-review/v1';
 require_once __DIR__ . '/includes/settings.php';
