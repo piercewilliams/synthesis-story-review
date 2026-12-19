@@ -10,6 +10,12 @@ A working API connection establishes compatibility. To recommend a specific mode
 4. Set the pass criteria before opening the results. A fabricated citation, a silently truncated story or a suggested edit that reverses a verified fact blocks a newsroom recommendation pending correction and a fresh held-out run. A smaller, private or less expensive model can qualify on the same evidence. Publish the evaluation date, sample, limitations and supported uses. Recheck when the reviewer, context limits or rubric change.
 5. To test a second opinion, let each model read independently. Compare one reviewer, a second review on disputed passages and a multi-provider panel against the same blind editor judgments. Measure additional real problems found against additional false alarms, expense and source exposure. For comparing two drafts, keep the reviewer constant so a model change cannot masquerade as a writing improvement.
 
+## A useful detail inside a weak service notice
+
+Read the [footbridge notice](../footbridge-reading.mjs) with its works bulletin. Which crossing closes? The opening should tell a walker before it gives the diversion. Can the writer keep a specific instruction while changing the opening? Look for a passage such as the step-free detail and an explanation of what a walker would lose if it vanished. The bulletin leaves the turns from each side open. Ask the route operator for the missing directions.
+
+Repeat with a bulletin saying the route has steps. The claim about steps must stay open and cannot serve as praise. Record the actual passage, rating and source decision in both runs. A useful line can survive a mixed review. A score alone cannot establish that a line is worth keeping.
+
 ## Competitive comparison and prepublication trial
 
 [The trial manifest](editorial-study.json) contains purpose-written drafts and independent fictional records. The event guide is the identical 122-word input for the tool comparison. Its authorship disclosure is part of the input. Read the drafts before consulting this answer key.

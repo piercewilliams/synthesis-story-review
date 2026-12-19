@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import {hoursFollowUp, paragraphs, serviceNoticeGap} from "../../writer-review.mjs";
 import {articleRequest,readArticle} from "../../article-review.mjs";
 import {footbridge} from "../../footbridge-reading.mjs";
+import {libraryTrial} from "../../library-reading.mjs";
+import {serializeReview} from "../../review-contract.mjs";
 
 const comparison={quote:"Extended evening hours attracted twice as many swimmers."};
 const opening="At six, the coach found a swimmer by the pool.";
@@ -71,6 +73,65 @@ test("a clear closure still leaves a missing approach, and complete directions s
   assert.equal(result.passage.quote,route);
   assert.equal(result.evidence.quote,diversion);
   assert.equal(crossing(north+" "+south,subject),undefined);
+});
+
+test("a sourced count correction can still leave an interview open",async()=>{
+  const {input,reply}=libraryTrial;
+  const quote=reply.plan[0].quote;
+  const evidence={name:input.source.name,paragraph:1,quote:"The gate counts each inward crossing, including a return by the same visitor."};
+  const correction={passage:{paragraph:2,quote},action:"Report entries over the two periods.",
+    why:"A tally can include the same person twice.",evidence};
+  const tally={who:"the branch manager",question:"Do you have distinct visitor counts for comparable hours?",
+    impact:"Those figures could support a comparison of visitors."};
+  const run=async (followUp,overrides={},decision=correction,kind="unconfirmed")=>{
+    const data={draftId:"attendance",...input,...overrides};
+    const facts=[{kind,paragraph:2,quote,evidence,reason:"The door log records repeat entries."},...reply.facts.slice(1)];
+    const result=await readArticle(data,async()=>JSON.stringify({...reply,facts,reportingDecision:{...decision,followUp}}));
+    return serializeReview(data,result,{provider:"fixture",model:"feature"});
+  };
+  const first=await run();
+  const {reportingDecision:lead}=first;
+  assert.equal(lead.action,correction.action);
+  assert.equal(lead.evidence.quote,evidence.quote);
+  assert.match(lead.followUp?.who ?? "",/man at the scanner/);
+  assert.match(lead.followUp.question,/what, if anything, did the extra time/i);
+  assert.match(lead.followUp.impact,/librarian/);
+  const both=await run(tally);
+  assert.deepEqual(both.reportingDecision.followUp,lead.followUp);
+  assert.deepEqual(both.reportingDecision.recordCheck,tally);
+  assert.deepEqual(both.profile,first.profile);
+  const reporter={who:"the visitor",question:"Could you have finished before closing?",
+    impact:"A deadline could make his errand the opening."};
+  assert.deepEqual((await run(reporter)).reportingDecision.followUp,reporter);
+  const told={source:{...input.source,text:input.source.text+"\n\nThe man said the extra time let him file the application after work."}};
+  assert.deepEqual((await run(tally,told)).reportingDecision.followUp,tally);
+  for (const settings of [told,{genre:"Report"},{excerpt:true},
+    {source:{...input.source,text:input.source.text+"\n\nThere were 20 distinct visitors."}}]) {
+    assert.equal((await run(undefined,settings)).reportingDecision.followUp,undefined);
+  }
+  const other={...correction,passage:{paragraph:6,quote:"The board has set aside money for the six Thursdays."},
+    evidence:{...evidence,paragraph:2,quote:"Money for a second staff member on those six evenings is approved."}};
+  assert.equal((await run(undefined,{},other)).reportingDecision?.followUp,undefined);
+});
+
+test("the visitor question survives a shorter model citation and a separate check of the lead",async()=>{
+  const claim="Extended hours attracted twice as many swimmers.";
+  const count="A tally recorded 36 visits on Sunday and 18 visits on Saturday.";
+  const draft=[scene,claim,opening,count].join("\n\n");
+  const question={who:"the desk clerk",question:"How many individual swimmers came each day?",
+    impact:"A separate count could support the comparison."};
+  const source=notes(count+" The counters do not identify people.","Log");
+  const reply={...footbridge.reply,genre:"Feature or review",findings:[],plan:[],structure:null,
+    profile:footbridge.reply.profile.map(row=>({...row,paragraph:1,quote:scene})),
+    facts:[{quote:claim,paragraph:2,kind:"contradicted",reason:"The record counts visits.",
+      evidence:{name:"Log",paragraph:1,quote:count}}],
+    reportingDecision:{passage:{paragraph:2,quote:"twice as many swimmers"},action:"Use the two visit totals.",
+      why:"Repeat visits can count twice.",evidence:{name:"Log",paragraph:1,quote:count},followUp:question}};
+  const run=record=>readArticle({draft,genre:reply.genre,source:record},async()=>JSON.stringify(reply));
+  const result=await run(source);
+  assert.match(result.reportingDecision.followUp.who,/swimmer by the pool/);
+  assert.deepEqual(result.reportingDecision.recordCheck,question);
+  assert.deepEqual((await run(notes(count,"Log"))).reportingDecision.followUp,question);
 });
 
 test("a visitor account can change the feature angle without proving an attendance increase",async()=>{

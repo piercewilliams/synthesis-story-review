@@ -13,16 +13,10 @@
         "action":{"type":"string","minLength":1,"maxLength":200},
         "why":{"type":"string","minLength":1,"maxLength":260},
         "evidence":{"$ref":"#/$defs/sourcePassage"},
-        "followUp":{
-          "type":"object","required":["who","question","impact"],
-          "properties":{
-            "who":{"type":"string","minLength":1,"maxLength":120},
-            "question":{"type":"string","minLength":1,"maxLength":240},
-            "impact":{"type":"string","minLength":1,"maxLength":260}
-          },
-          "additionalProperties":false
-        }
+        "followUp":{"$ref":"#/$defs/reportingQuestion"},
+        "recordCheck":{"$ref":"#/$defs/reportingQuestion","description":"A separate question for the keeper of a tally when an interview could explain the effect on a person."}
       },
+      "dependentRequired":{"recordCheck":["followUp","evidence"]},
       "anyOf":[{"required":["evidence"]},{"required":["followUp"]}],
       "additionalProperties":false
     },
@@ -439,6 +433,15 @@
   ],
   "additionalProperties": false,
   "$defs": {
+    "reportingQuestion": {
+      "type":"object","required":["who","question","impact"],
+      "properties":{
+        "who":{"type":"string","minLength":1,"maxLength":120},
+        "question":{"type":"string","minLength":1,"maxLength":240},
+        "impact":{"type":"string","minLength":1,"maxLength":260}
+      },
+      "additionalProperties":false
+    },
     "rating": {
       "type": "object",
       "properties": {

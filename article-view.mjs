@@ -952,7 +952,7 @@ export function writerQuestionPanel(answer, locatePassage) {
 }
 
 export function reportingPanel(decision, locatePassage) {
-  const {passage,evidence,followUp} = decision;
+  const {passage,evidence,followUp,recordCheck} = decision;
   const panel = el("section",null,"reporting-decision");
   panel.setAttribute("aria-label","Start with the reporting");
   const title = el("h3",decision.action);
@@ -977,9 +977,11 @@ export function reportingPanel(decision, locatePassage) {
     columns.append(record);
   }
   panel.append(columns);
-  if (followUp) {
+  for (const prompt of [followUp,recordCheck]) {
+    if (!prompt) continue;
     const question = el("div",null,"reporting-follow-up");
-    question.append(el("h4","A question for "+followUp.who),el("p",followUp.question,"reporting-question"),el("p",followUp.impact));
+    const label = prompt===recordCheck ? "Check the count with " : "A question for ";
+    question.append(el("h4",label+prompt.who),el("p",prompt.question,"reporting-question"),el("p",prompt.impact));
     panel.append(question);
   }
   return panel;

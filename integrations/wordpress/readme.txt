@@ -3,7 +3,7 @@ Tags: block editor, editing, journalism, fact checking
 Requires at least: 7.0
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 0.3.4
+Stable tag: 0.3.5
 License: MIT
 License URI: https://opensource.org/license/mit
 
@@ -13,7 +13,7 @@ Get AI feedback in the WordPress block editor. Check a claim against your report
 
 Synthesis Story Review gives you a second read while you write in the WordPress block editor. It points to a passage, explains why a reader might stumble and suggests an edit. You can use the suggestion, put it in your own words or keep the original. You control what gets published.
 
-**Would you say twice as many people came?** A library gate counted 12 entries in one hour and 24 in three hours. The same person could walk through twice. In the practice story, compare the opening claim with the gate log, try a more precise sentence and see how the two readings differ.
+**Would you say twice as many people came?** A library gate counted 12 entries in one hour and 24 in three hours. The same person could walk through twice. In the practice story, see what to ask a visitor about the extra time. Choose **Use** on the attendance claim, then **Compare the saved readings**. The next question is for the board clerk. Has the board promised a decision?
 
 **Try it without WordPress.** [Open the public Story Review editor](https://storyreview.synthesiswork.org/) with a public article or text you have permission to share. Sponsored reviews need no personal API key while the daily allowance lasts. The public site explains where your text goes before you submit it.
 
@@ -87,6 +87,10 @@ You can read the finding and copy it. Automatic editing requires a current, edit
 The plugin shares its editorial rubric, source checks and review interface with the [open-source project](https://github.com/synthesisengineering/synthesis-story-review). The source and reproducible build are under integrations/wordpress.
 
 == Changelog ==
+
+= 0.3.5 =
+* See the claim and the reporting side by side, who could fill a gap and how the answer could change your story.
+* Try two reporting questions in the library story. Restore the original lead while keeping your other passage choices.
 
 = 0.3.4 =
 * Check a changed reviewer or retention notice before deciding whether to send the story.

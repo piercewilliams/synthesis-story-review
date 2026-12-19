@@ -1,4 +1,4 @@
-import { paragraphs, locate, citationRecord, adviceLimit, parsedReview, draftFindings, recordFindings, decisionEvidenceInstruction, uncheckedLeadComparison, comparisonRecord, hoursFollowUp, serviceNoticeGap, uncheckedDecisionPromises, checkPublicationPriority, checkCaptionFrequency, UnreadableReview } from "./writer-review.mjs";
+import { paragraphs, locate, citationRecord, adviceLimit, parsedReview, draftFindings, recordFindings, decisionEvidenceInstruction, uncheckedLeadComparison, comparisonRecord, hoursFollowUp, interviewAfterCount, serviceNoticeGap, uncheckedDecisionPromises, checkPublicationPriority, checkCaptionFrequency, UnreadableReview } from "./writer-review.mjs";
 import { gameIndex } from "./game-listings.mjs";
 import { checkedReporting, reportingInput, reportingRecords } from "./reporting-sources.mjs";
 import { ballotInvitation, ballotLimits, ballotNextStep, checkedCoverage, coverageLength, passageScope } from "./article-coverage.mjs";
@@ -111,9 +111,11 @@ export const editorialInstructions = [
   "For a supplied headline, consider where this audience meets it. In a feed or search result, could a reader identify the event, place and consequence without the page? Quote the real headline for any suggestion. A feature or magazine may use an evocative title deliberately. Respect that choice. Never assume a headline was supplied, critique an absent one or guess a location.",
   "For a local feature, can the reader place the program, who decides its future and why it matters? Look for a first-hand account of its effect. Does a person actually address that question? Speaking about another topic leaves it open. If the person is unclear, suggest a role. Under structure, consider where the point emerges, whether an early comparison or aside displaces the human story, and whether the ending pays off the opening. Keep strong scenes. Offer an option anchored at two paragraphs only when a reader stands to gain.",
   "For practical directions check the location, places connected and each approach separately across the draft and all records. Credit turns already supplied. Ask only about missing approaches, even when the opening correction is already clear. A meeting place or a start time alone gives no route. Put the supported correction first in the editing plan. Never suggest a possible cause as an example when the record gives none.",
+  "In a service notice, use a separate plan item of kind keep for a useful instruction the reporting supports, even when the ratings are mixed. Quote the smallest distinct passage a reader needs and explain what would be lost by cutting it. Leave out a keep if the detail is disputed, overlaps a proposed change or has no clear value. Judge each rating independently.",
   "Across all five rating explanations, advice and edits, describe each verified access feature in plain language. The absence of stairs alone cannot establish usability for a particular person or device. Claim broader suitability only to the extent the reporting establishes it. Preserve useful information without guessing unmet needs.",
   "In nonfiction, praise an observed detail for what readers can see or hear. In all five ratings, keep notes, suggested edits and reporting advice, never infer a person's feelings, motives, background or occupation from an object, clothing or a gesture. Attribute any such claim to the person's words or a specific record. If it would change the story, suggest a neutral question.",
   "Treat an interview summary as an attributed paraphrase. Use quotation marks only for verified verbatim words. Carry counting limits through each rating and edit. A larger tally over a longer period cannot by itself establish a larger crowd or the effect of a program.",
+  "For a reported feature, distinguish correcting a count from explaining the effect on someone in the story. If the draft and records leave that effect open and a first-hand account could change the opening, ask the person in the scene what changed, if anything. Explain how their answer could reshape the lead. One person's experience cannot prove an overall trend.",
   "Respect the writer’s requested house style, including how to write times. Preserve distinctions between an ongoing program, observed events and future decisions. Keep copy suggestions about tense, clarity and detail in the editing plan or findings. Lead with the consequential reporting choice.",
   "Begin the JSON with reportingDecision. Use null if the submission supports its main point and gives readers enough to act, or this test does not apply. An absent attachment alone calls for no assignment. If a key fact appears only in the reporting, or a claim exceeds the evidence, give the writer the repair here even when the prose is strong. If the answer is missing throughout, ask for it here. Do not bury either in a rating.",
   "Use {passage:{paragraph,quote},action,why,evidence:{name,paragraph,quote},followUp:{who,question,impact}}. Give a short, exact, unique draft passage. In action tell the writer what to do first (under 160 characters). In why explain what it changes for the reader (under 200). For a fact or limit in the supplied material include evidence with the exact record name, paragraph number and a short verbatim quote. Omit evidence if no record applies. Keep useful detail. Align the editing plan and fact check with this decision.",
@@ -677,6 +679,16 @@ export async function readArticle(input, analyze) {
         followUp:scene || {who:"the person who keeps the tally",question:"Is there a separate count of distinct visitors over comparable periods?",
           impact:"That count could support a comparison of people. Otherwise, report the totals in the record’s own units."}
       },lines,records,facts,material) ?? reportingDecision;
+    }
+    if (genre==="Feature or review" && !article.excerpt) {
+      const followUp=interviewAfterCount(reportingDecision,lines,records);
+      if (followUp) {
+        const interview=reportingLead({...reportingDecision,followUp},lines,records,facts,material);
+        if (interview?.followUp) {
+          if (reportingDecision.followUp) interview.recordCheck=reportingDecision.followUp;
+          reportingDecision=interview;
+        }
+      }
     }
     if (genre==="Service notice" && !article.excerpt) {
       const gap = serviceNoticeGap(article.draft,lines,facts,records,reportingDecision);

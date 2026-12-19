@@ -72,9 +72,21 @@ test("the installed WordPress editor compares only the saved lead and keeps the 
     assert.equal(await publicEditor.getAttribute("target"),"_blank");
     assert.equal(await publicEditor.getAttribute("rel"),"noopener noreferrer");
     assert.match(await page.locator(".intro").first().innerText(),/saved|practice/i);
+    const reporting=plan.getByRole("region",{name:"Start with the reporting"});
+    const questions=reporting.locator(".reporting-follow-up");
+    assert.deepEqual(await questions.locator("h4").allInnerTexts(),["A question for the man at the scanner","Check the count with the branch librarian"]);
+    assert.deepEqual(await questions.locator(".reporting-question").allInnerTexts(),[
+      "What, if anything, did the extra time let you do?",
+      "What records, if any, count distinct visitors over comparable periods before and during the trial?"
+    ]);
+    assert.ok(await questions.evaluateAll(nodes=>nodes.every(node=>node.getClientRects().length && node.scrollWidth<=node.clientWidth+1)));
+    assert.match(await reporting.innerText(),/return by the same visitor/);
+    assert.ok(await reporting.evaluate(el=>el.nextElementSibling.classList.contains("draft-score-summary")));
     const scores=plan.locator(".component-scores button");
     await scores.first().waitFor();
     assert.equal(await scores.count(),5);
+    assert.deepEqual(await scores.evaluateAll(nodes=>
+      nodes.map(node=>Number(node.textContent.match(/(\d+)\/100/)[1]))),[82,84,86,48,94]);
     const clarity=plan.locator(".component-scores [data-axis=clarity]");
     assert.match(await clarity.innerText(),/Lowest\s+Clarity 48\/100/i);
     const w=await page.locator(".workspace").evaluate(el=>el.getBoundingClientRect().width);
@@ -102,6 +114,11 @@ test("the installed WordPress editor compares only the saved lead and keeps the 
     assert.ok(await compare.isHidden());
     await draft.fill(revised);
     await compare.click();
+    assert.match(await reporting.innerText(),/board clerk/);
+    assert.match(await reporting.innerText(),/will consider/);
+    assert.ok(await reporting.locator("h3").evaluate(el=>el.matches(":focus") && el.getBoundingClientRect().top>=0 && el.getBoundingClientRect().bottom<=innerHeight));
+    await button(reporting,"Show this passage").click();
+    assert.match(await draft.evaluate(el=>el.value.slice(el.selectionStart,el.selectionEnd)),/board will decide/);
     const panel=plan.locator(".revision-comparison"),lead=libraryTrial.reply.plan[0];
     assert.deepEqual(await panel.locator(".revision-pair blockquote").allTextContents(),[lead.quote,lead.replacement]);
     assert.match(await panel.innerText(),/Clarity rose/);
@@ -114,6 +131,7 @@ test("the installed WordPress editor compares only the saved lead and keeps the 
     assert.match(await earlier.innerText(),/same words and explanation/);
     assert.equal(await earlier.locator("blockquote").count(),0);
     await button(panel,"Restore earlier wording").click();
+    assert.match(await reporting.innerText(),/man at the scanner/);
     assert.equal(await draft.inputValue(),libraryTrial.input.draft);
     assert.equal(await keep.getAttribute("aria-pressed"),"true");
   });

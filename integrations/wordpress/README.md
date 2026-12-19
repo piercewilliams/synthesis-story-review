@@ -10,7 +10,7 @@ Synthesis Story Review gives you an AI-assisted second read of a draft or publis
 
 ## Installing the plugin
 
-Check [which WordPress and PHP versions passed the 0.3.3 installation tests](compatibility-0.3.3.md). The guide includes a short exercise for verifying your site's connection with a fictional post.
+Check [which WordPress and PHP versions passed the 0.3.4 installation tests](compatibility-0.3.4.md). The guide shows how to check the connection with a fictional post and what to do if the reviewer changes. For an older installation, see the [0.3.3 results](compatibility-0.3.3.md).
 
 On WordPress 7.0 or later, choose **Plugins → Add Plugin**, search for [Synthesis Story Review](https://wordpress.org/plugins/synthesis-story-review/), then choose **Install Now** and **Activate**. The plugin starts in practice mode.
 
@@ -60,7 +60,7 @@ On a phone, open **Options → Panels → Story Review**. Select a score to insp
 
 After choosing **Use** or **Adapt**, select **Review this revision** in **Your editing decisions**. Each reread uses the site's connection. The comparison shows changed words and any newly checked evidence. When the reviewer, configuration, assignment, scope or reporting differs, the panel withholds score changes. A matching pair lets you select a rating to compare both explanations. Restore checks the current block tree and permissions before reversing the panel's edits. Editing the post independently protects those newer changes.
 
-For a no-key demonstration, open **Tools → Story Review** and choose **Use** on the attendance claim. **Compare the saved readings** opens a second worked review of that exact revision. Changing other words keeps the practice copy editable without assigning it a result from the example.
+For a no-key demonstration, open **Tools → Story Review**. Read the gate log and the question for the man at the scanner. Choose **Keep** on the closing scene and **Use** on the attendance claim. **Compare the saved readings** shows why the clarity score changed and what to ask the board clerk. **Restore earlier wording** brings the first claim back and keeps your choice about the closing scene. If you change other words, you can keep editing without getting a score for a different draft.
 
 ## Checking a build
 

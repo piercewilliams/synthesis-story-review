@@ -4,8 +4,8 @@ import { reportingRecords } from "./reporting-sources.mjs";
 import { editorialRubric } from "./article-edits.mjs";
 
 export const schemaVersion = "1.0";
-export const rubricVersion = "whole-article-10";
-export const reviewEngineVersion = "1.16";
+export const rubricVersion = "whole-article-11";
+export const reviewEngineVersion = "1.17";
 export { articleCharacterLimit as characterLimit, inputDigest, sha256 };
 let artifactIdentity;
 export function sharedEditorialRubric() {
