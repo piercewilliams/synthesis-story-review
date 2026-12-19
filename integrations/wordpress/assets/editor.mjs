@@ -307,8 +307,15 @@ function mountEditor(host,postId,wp) {
   const sample=node("section",null,"practice-inline"); sample.hidden=true; tryIt.setAttribute("aria-expanded","false");
   main.append(title,pluginIdentity(false),intro,tryIt,sample);
   if (config.mode==="demo" || !config.enabled) {
-    main.append(node("p","Live reviews are off for this account. The library example is ready to use."));
-    if (config.adminUrl) main.append(link("Review connection settings",config.adminUrl));
+    const guidance=node("p");
+    guidance.textContent=config.availability || translate("Live reviews are off for this account. The library example is ready to use.");
+    main.append(guidance);
+    if (config.adminUrl) {
+      const settings=link("Review connection settings (opens in a new tab)",config.adminUrl);
+      settings.target="_blank";
+      settings.rel="noopener noreferrer";
+      main.append(settings);
+    }
     about(main);
     return;
   }

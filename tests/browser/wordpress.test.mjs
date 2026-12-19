@@ -23,7 +23,7 @@ const shell='<!doctype html><meta name="viewport" content="width=device-width, i
   '<script>window.wp={i18n:{__:text=>text}};window.synthesisStoryReview={base:location.origin+"/",version:"test",practice:true};</script>'+
   '<script type="module" src="/assets/editor.mjs"></script>';
 
-async function withInstalledEditor(t,exercise,{post=false,mode="private"}={}) {
+async function withInstalledEditor(t,exercise,{post=false,mode="private",access={}}={}) {
   const dir=await mkdtemp(join(tmpdir(),"story-review-browser-"));
   t.after(()=>rm(dir,{recursive:true,force:true}));
   const builder=fileURLToPath(new URL("../../integrations/wordpress/build.mjs",import.meta.url));
@@ -35,7 +35,7 @@ async function withInstalledEditor(t,exercise,{post=false,mode="private"}={}) {
     const unexpected=[];
     page.setDefaultTimeout(5000);
     page.on("pageerror",error=>unexpected.push(error.message));
-    if (post) await page.addInitScript(editorFixture,{draft:libraryTrial.input.draft,mode});
+    if (post) await page.addInitScript(editorFixture,{draft:libraryTrial.input.draft,mode,access});
     await page.route("**/*",async route=>{
       const url=new URL(route.request().url());
       if (url.origin===origin && route.request().method()==="GET") {
@@ -123,7 +123,7 @@ test("the installed WordPress editor compares only the saved lead and keeps the 
 // REST body before returning a connection error, including on a private retry.
 const postShell=shell.slice(0,shell.indexOf('<div class="story-review-panel"'))+
   '<div id="post-panel"></div></div></div><script type="module" src="/assets/editor.mjs"></script>';
-function editorFixture({draft,mode}) {
+function editorFixture({draft,mode,access}) {
   let tree=draft.split("\n\n").map((content,i)=>({name:"core/paragraph",clientId:String(i),attributes:{content}}));
   let selected=null, changed=()=>{};
   const editor={getCurrentPostId:()=>7,getEditedPostAttribute:()=>"Library"};
@@ -151,7 +151,7 @@ function editorFixture({draft,mode}) {
   }}});
   window.requests=[];
   window.synthesisStoryReview={base:location.origin+"/",version:"test",mode,
-    destination:"https://newsroom.example.test",enabled:true,retention:"Local test."};
+    destination:"https://newsroom.example.test",enabled:true,retention:"Local test.",...access};
   window.wp={
     i18n:{__:text=>text},editor:{},richText:{create:({html})=>({text:html})},
     element:{createElement:type=>typeof type==="function"?type():null,
@@ -181,6 +181,41 @@ async function openLibraryReading(page) {
   await page.locator(".component-scores button").first().waitFor();
   assert.equal(await page.locator(".component-scores button").count(),5);
 }
+
+test("WordPress explains a missing connection and keeps the saved library example separate from the post",async t=>{
+  const message="The site's review connection needs attention. Ask your administrator to check it.";
+  await withInstalledEditor(t,async page=>{
+    const practice=button(page,"Try the library example");
+    await practice.waitFor();
+    assert.equal(await page.getByText(message,{exact:true}).count(),1);
+    assert.equal(await button(page,"Run review").count(),0);
+    assert.equal(await page.getByRole("link",{name:/Review connection settings/}).count(),0);
+    const extra="A line only in this unsaved post.";
+    await page.evaluate(text=>window.postChanges.insert([{name:"core/paragraph",clientId:"extra",attributes:{content:text}}]),extra);
+    await practice.click();
+    await page.locator(".component-scores button").first().waitFor();
+    assert.equal(await page.locator(".component-scores button").count(),5);
+    assert.equal(await page.getByLabel("Practice story",{exact:true}).inputValue(),libraryTrial.input.draft);
+    await button(page.locator(".review-change"),"Use").click();
+    assert.deepEqual(await page.evaluate(()=>window.requests),[]);
+    const post=await page.evaluate(()=>window.wp.data.useRegistry().select("core/block-editor").getBlocks().map(b=>b.attributes.content).join("\n\n"));
+    assert.equal(post,libraryTrial.input.draft+"\n\n"+extra);
+  },{post:true,mode:"native",access:{enabled:false,availability:message}});
+});
+
+test("an administrator can open connection settings without navigating away from an unsaved post",async t=>{
+  const adminUrl=origin+"/wp-admin/options-general.php?page=synthesis-story-review-settings";
+  await withInstalledEditor(t,async page=>{
+    const link=page.getByRole("link",{name:/Review connection settings/});
+    await link.waitFor();
+    assert.equal(await link.getAttribute("href"),adminUrl);
+    assert.equal(await link.getAttribute("target"),"_blank");
+    assert.match(await link.getAttribute("rel"),/\bnoopener\b/);
+    assert.match(await link.innerText(),/new tab/);
+    assert.equal(await button(page,"Run review").count(),0);
+    assert.deepEqual(await page.evaluate(()=>window.requests),[]);
+  },{post:true,access:{enabled:false,adminUrl,availability:"Check the connection in settings."}});
+});
 
 test("WordPress keeps the plugin version and actual reviewer beside the story",async t=>{
   await withInstalledEditor(t,async page=>{

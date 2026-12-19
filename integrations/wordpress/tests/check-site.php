@@ -13,7 +13,7 @@ $post_id = wp_insert_post( array( 'post_title'=>'Fictional review workflow test'
 if ( is_wp_error( $post_id ) ) { \WP_CLI::error( 'Test draft could not be created.' ); }
 $op = wp_generate_uuid4();
 $input = $saved['input'];
-$settings = array_merge( \Synthesis\StoryReview\settings(), array( 'mode'=>'private', 'service'=>'https://publisher.example.test', 'daily'=>10000, 'concurrent'=>50 ) );
+$settings = array_merge( \Synthesis\StoryReview\settings(), array( 'mode'=>'private', 'service'=>'https://publisher.example.test', 'retention'=>'Fictional service for a local test.', 'daily'=>10000, 'concurrent'=>50 ) );
 add_filter( 'pre_option_' . \Synthesis\StoryReview\SETTINGS, function() use( $settings ) { return $settings; } );
 if ( ! defined( 'SYNTHESIS_STORY_REVIEW_SERVICE_TOKEN' ) ) { define( 'SYNTHESIS_STORY_REVIEW_SERVICE_TOKEN', wp_generate_password( 40, false ) ); }
 $posts = array(); $ids = array();
@@ -46,6 +46,16 @@ try {
     story_review_expect( $submit( $nonce )->get_status() === 403, 'The private route must respect the site AI setting.' );
     remove_filter( 'wp_supports_ai',$off );
     $receipt=\Synthesis\StoryReview\receipt_id( $post_id, $op );
+    $disconnected = static function ( $current ) {
+        return array_merge( $current, array( 'mode'=>'native', 'provider'=>'fixture-removed', 'model'=>'fixture' ) );
+    };
+    add_filter( 'pre_option_' . \Synthesis\StoryReview\SETTINGS, $disconnected, 20 );
+    try {
+        story_review_expect( $submit( $nonce )->get_status() === 503 && empty( $posts ), 'A removed connector must stop a previously opened editor.' );
+        story_review_expect( ! \Synthesis\StoryReview\receipt_status( $receipt ), 'A missing connector must not spend an allowance.' );
+    } finally {
+        remove_filter( 'pre_option_' . \Synthesis\StoryReview\SETTINGS, $disconnected, 20 );
+    }
     story_review_expect( $receipt !== \Synthesis\StoryReview\receipt_id( $post_id + 1, $op ), 'Receipts must be scoped to the post.' );
     story_review_expect( $receipt !== \Synthesis\StoryReview\operation_digest( 'snapshot', get_current_blog_id() . '|' . get_current_user_id() . '|' . $post_id . '|' . $op ), 'A local snapshot must have a separate purpose from the service key.' );
     $broken_key = static function () { return 'malformed'; };
