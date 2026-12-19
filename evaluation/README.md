@@ -34,13 +34,19 @@ Download the desk observation before closing the tab. If the review never opened
 
 Start a fresh worksheet tab for each visit. Choose the outcome, including a visit where the review never opened. If you lost contact before finding out what happened, choose **Visit started, outcome unknown**. Keeping the original passage counts as a decision. Record the scores’ influence only from the reporter’s own account.
 
+When the review opens, watch how the writer finds the exact words behind a suggestion. Record where the passage appeared, including a visit where they never found it. Count taps, clicks and keyboard activations from the moment the review opened. Scrolling alone takes zero actions. Leave the count empty if you didn’t measure it.
+
 Choose **Download result without notes** for each visit. Give the trial coordinator only that JSON file through the desk’s agreed channel. It carries a random visit code, the outcome, any time to a decision and the selected answers about the scores, usefulness and freedom to disagree. Keep the written observation with the desk. A new download in the same tab corrects the same visit.
+
+The passage observation stays at the desk by default. To include it, show the writer the observation above the download button and ask whether they agree. Check the box only if they do. Correcting the outcome, location or count clears that choice. The file can include the location category and action count. It leaves out the passage itself.
 
 In **Combine results from several visits**, choose all the result files together. Each selection replaces the previous one. Identical copies count once. If two copies disagree, choose the correct file and select the group again. Invalid files stop the summary so an attempt can’t disappear unnoticed.
 
 **Download trial summary** gives counts and the median time for decisions with recorded times. A recorded zero counts. A missing time stays missing. The summary contains no visit codes, free text or individual ratings. The worksheet runs offline and sends nothing.
 
-Read each experience question against the number of visits where a review opened, including visits without a decision. **Earlier worksheet** counts visits recorded before these questions existed. **No answer recorded** means the question was available and left blank. A writer who selected **I’m not sure** answered the question. Use the current worksheet to combine files from both editions.
+Read each experience question against the number of visits where a review opened, including visits without a decision. **Earlier worksheet** counts visits recorded before a question appeared in the result file. **No answer recorded** means the question was available and left blank. A writer who selected **I’m not sure** answered the question. The current worksheet can combine all three editions.
+
+For passage visibility, start with how many observations the team received. The action counts cover only people who found the passage and shared the observation. If three writers found it and only two counts came back, the summary shows **Counted** as **2 of 3**. Use the results to improve the editor. They measure whether the tool made its advice easy to find.
 
 ## Give independent editors the ballot
 

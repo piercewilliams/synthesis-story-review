@@ -23,6 +23,10 @@
     button:disabled { color: #626762; background: #eee; cursor: default; }
     .help { margin: .3rem 0 .7rem; font-size: .94rem; }
     #elapsed { max-width: 8rem; }
+    .observation { background: #f0f5f0; border-left: .2rem solid #375e49; padding: .75rem 1rem; margin: 1rem 0; }
+    .observation label { display: flex; align-items: center; gap: .6rem; min-height: 2.75rem; margin: 0; cursor: pointer; }
+    .observation input { width: 1.3rem; height: 1.3rem; min-height: 0; flex: none; accent-color: #285238; }
+    #observation-detail { margin: 0 0 .25rem; }
     textarea:read-only, input:disabled, select:disabled { background: #f2f1ec; color: #444; }
     fieldset { margin: 1.25rem 0; padding: .5rem 1rem 1rem; min-width: 0; border: 1px solid #b2c7ba; }
     legend { font-weight: 650; padding: 0 .4rem; }
@@ -80,9 +84,16 @@
     <label for="decision">What did they decide, and why?</label>
     <textarea id="decision" rows="2"></textarea>
     <label for="passage">Could they see the exact words when the review appeared?</label>
-    <select id="passage"><option value="">Unobserved</option><option>Yes, on the first screen</option><option>After scrolling</option><option>After opening a control</option><option>They never found the passage</option></select>
+    <select id="passage">
+      <option value="">Unobserved</option>
+      <option value="first">Yes, on the first screen</option>
+      <option value="scroll">After scrolling</option>
+      <option value="control">After opening a control</option>
+      <option value="missed">They never found the passage</option>
+    </select>
     <label for="actions">Taps or clicks to reach that passage, if counted</label>
-    <input id="actions" type="number" min="0" step="1" inputmode="numeric">
+    <input id="actions" type="number" min="0" step="1" inputmode="numeric" aria-describedby="actions-help">
+    <p class="help" id="actions-help">Count from the moment the review opens. Include keyboard activations. Scrolling doesn’t count. Enter 0 if no action was needed. Leave blank if you didn’t count.</p>
   </section>
   <section aria-labelledby="debrief">
     <h2 id="debrief">What mattered to the writer?</h2>
@@ -133,6 +144,10 @@
     <p role="status" id="save-status"></p>
     <h3>One result for the trial</h3>
     <p id="result-help">This file includes the outcome, any decision time and the selected answers about the scores, the next edit and freedom to disagree. Include visits where the review never opened. A random code keeps repeat downloads from counting twice. Keep the file with the trial team.</p>
+    <div class="observation">
+      <p id="observation-detail" aria-live="polite">After a review, record where the passage appeared to include that observation here.</p>
+      <label><input id="share-passage" type="checkbox" disabled aria-describedby="observation-detail">Include this observation with the reporter’s agreement</label>
+    </div>
     <button type="button" id="save-result" disabled aria-describedby="result-help">Download result without notes</button>
     <p role="status" id="result-status"></p>
   </section>
@@ -266,9 +281,43 @@
 
   // A tab represents one visit. A corrected download keeps the same code.
   const visit = crypto.randomUUID();
-  const format = "story-review-trial/2";
+  const format = "story-review-trial/3";
   const resultStatus = field("result-status");
-  for (const control of [outcome, elapsed, effect, ...experience.map(([control]) => control)]) {
+  const passage = field("passage");
+  const actions = field("actions");
+  const sharePassage = field("share-passage");
+  const observation = field("observation-detail");
+  function validObservation(where, count) {
+    if (where === "" || where === "missed") return count === null;
+    if (!["first","scroll","control"].includes(where)) return false;
+    if (count === null) return true;
+    return Number.isSafeInteger(count) && count >= 0 &&
+      (where !== "first" || count === 0) && (where !== "control" || count > 0);
+  }
+  const actionCount = () => actions.validity.badInput ? NaN : actions.value === "" ? null : actions.valueAsNumber;
+  function resetObservation() {
+    sharePassage.checked = false;
+    sharePassage.disabled = true;
+    actions.disabled = passage.disabled || passage.value === "missed";
+    if (passage.value === "missed") actions.value = "";
+    if (!hasReview(outcome.value) || !passage.value) {
+      observation.textContent = passage.disabled ? "No passage observation goes with this result." :
+        "After a review, record where the passage appeared to include that observation here.";
+      return;
+    }
+    const count = actionCount();
+    if (!validObservation(passage.value, count)) {
+      observation.textContent = passage.value === "first" ? "Use 0 for the first screen or leave the count blank." :
+        "Check the count above. Opening a control takes at least one action. Leave it blank if you didn’t count.";
+      return;
+    }
+    sharePassage.disabled = false;
+    observation.textContent = "Optional for the trial team. " + passage.selectedOptions[0].textContent + "." +
+      (count === null ? "" : " " + count + (count === 1 ? " action." : " actions."));
+  }
+  outcome.addEventListener("change",resetObservation);
+  for (const control of [passage,actions]) control.addEventListener("input",resetObservation);
+  for (const control of [outcome, elapsed, effect, passage, actions, sharePassage, ...experience.map(([control]) => control)]) {
     control.addEventListener("input", () => { resultStatus.textContent = ""; });
   }
   field("save-result").addEventListener("click", () => {
@@ -278,10 +327,17 @@
       resultStatus.textContent = "Enter a whole number of seconds or leave the time blank.";
       return;
     }
-    const record = {format, visit, outcome:outcome.value, seconds, effect:effect.disabled ? "" : effect.value};
+    const include = sharePassage.checked && !sharePassage.disabled && hasReview(outcome.value);
+    const record = {format, visit, outcome:outcome.value, seconds, effect:effect.disabled ? "" : effect.value,
+      passage:include ? passage.value : "", actions:include ? actionCount() : null};
+    if (!validObservation(record.passage,record.actions)) {
+      resetObservation();
+      return;
+    }
     for (const [control] of experience) record[control.id] = control.disabled ? "" : control.value;
     download("trial-result-"+visit.slice(0,8)+".json", JSON.stringify(record), "application/json");
-    resultStatus.textContent = "Downloaded one result. Your notes and any example remain separate.";
+    resultStatus.textContent = (include ? "Downloaded one result with the passage observation." :
+      "Downloaded one result without the passage observation.") + " Your notes and any example remain separate.";
   });
 
   const files = field("results");
@@ -295,9 +351,11 @@
     // Never parse narrative exports or display text from a selected file.
     if (file.size > 2048) return null;
     const row = JSON.parse(await file.text());
-    // Some desks have the first worksheet, which never asked these two questions.
+    // Count missing questions separately from observations the reporter kept private.
     const early = row?.format === "story-review-trial/1";
-    if (!row || (!early && row.format !== format) || Object.keys(row).length !== (early ? 5 : 5 + experience.length) ||
+    const current = row?.format === format;
+    if (!row || (!early && !current && row.format !== "story-review-trial/2") ||
+        Object.keys(row).length !== 5 + (early ? 0 : experience.length) + (current ? 2 : 0) ||
         typeof row.visit !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(row.visit) ||
         !["alone","helped","none","no-review","unknown"].includes(row.outcome) ||
         !["","changed","unchanged","unsure","unseen"].includes(row.effect) ||
@@ -310,6 +368,8 @@
             (!hasReview(row.outcome) && value !== "")) return null;
       }
     }
+    if (current && (!validObservation(row.passage,row.actions) ||
+        (!hasReview(row.outcome) && row.passage !== ""))) return null;
     return row;
   }
 
@@ -335,6 +395,22 @@
         ["Changed their choice", responses("changed")], ["Kept their choice", responses("unchanged")],
         ["Unsure", responses("unsure")], ["Didn’t see the scores", responses("unseen")], ["Not recorded", responses("")]]]
     ];
+    const shared = opened.filter(row => row.passage);
+    const where = value => opened.filter(row => row.passage === value).length;
+    const reached = shared.filter(row => row.passage !== "missed");
+    const counted = reached.filter(row => row.actions !== null);
+    const locations = [["Shared observations",shared.length+" of "+opened.length],
+      ["On the first screen",where("first")],["After scrolling",where("scroll")],
+      ["After opening a control",where("control")],["Never found",where("missed")],
+      ["No observation shared",where("")]];
+    if (where(undefined)) locations.push(["Earlier worksheet",where(undefined)]);
+    sections.push(["Where reporters found the passage",locations],
+      ["Actions to reach the passage",[
+        ["Counted",counted.length+" of "+reached.length],
+        ["No taps or clicks",counted.filter(row => row.actions === 0).length],
+        ["One",counted.filter(row => row.actions === 1).length],
+        ["Two or more",counted.filter(row => row.actions >= 2).length]
+      ]]);
     // Include everyone who saw advice, even if they never reached a decision.
     for (const [control, title] of experience) {
       const answers = opened.map(row => row[control.id]);

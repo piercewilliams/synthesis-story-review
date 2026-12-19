@@ -448,6 +448,9 @@ test("a desk can total first visits offline without collecting story notes or co
   const freedom = page.getByLabel("How free did you feel to disagree?");
   const select = page.getByLabel("Could they explain");
   const time = page.getByLabel("Seconds to the first decision");
+  const passage = page.getByLabel("Could they see the exact words");
+  const actions = page.getByLabel("Taps or clicks to reach");
+  const share = page.getByRole("checkbox",{name:"Include this observation with the reporter’s agreement"});
   const dir = await mkdtemp(join(tmpdir(),"story-review-totals-"));
   t.after(() => rm(dir,{recursive:true,force:true}));
   let saved = 0;
@@ -481,9 +484,34 @@ test("a desk can total first visits offline without collecting story notes or co
     assert.equal(await freedom.isEnabled(), outcome!=="no-review");
     if (useful) await usefulness.selectOption(useful);
     if (free) await freedom.selectOption(free);
+    const [where,taps] = [["first",0],["control",3],["scroll",null],["missed",null],["",null]][results.length];
+    assert.equal(await share.count(),1);
+    assert.ok(await share.isDisabled() && !await share.isChecked());
+    if (where) {
+      await passage.selectOption(where);
+      if (taps!==null) await actions.fill(String(taps));
+      const kept = JSON.parse(await readDownload(result));
+      assert.equal(kept.passage,"");
+      assert.equal(kept.actions,null);
+      await share.check();
+      if (where==="control") {
+        await actions.fill("0");
+        assert.ok(!await share.isChecked() && await share.isDisabled());
+        await actions.fill(String(taps));
+        await share.check();
+        await passage.selectOption("missed");
+        assert.ok(!await share.isChecked() && await actions.isDisabled());
+        assert.equal(await actions.inputValue(),"");
+        await passage.selectOption("control");
+        await actions.fill(String(taps));
+        await share.check();
+      }
+    }
     const data = JSON.parse(await readDownload(result));
-    assert.deepEqual(Object.keys(data).sort(),["effect","format","freedom","outcome","seconds","usefulness","visit"]);
-    assert.equal(data.format,"story-review-trial/2");
+    assert.deepEqual(Object.keys(data).sort(),["actions","effect","format","freedom","outcome","passage","seconds","usefulness","visit"]);
+    assert.equal(data.format,"story-review-trial/3");
+    assert.equal(data.passage,where);
+    assert.equal(data.actions,taps);
     assert.equal(data.usefulness,useful);
     assert.equal(data.freedom,free);
     assert.equal(data.outcome,outcome);
@@ -502,7 +530,10 @@ test("a desk can total first visits offline without collecting story notes or co
   assert.match(await readDownload(desk),/Helped and hindered[\s\S]*Freedom to disagree\nI’m not sure/);
   const corrected = JSON.parse(await readDownload(result));
   assert.equal(corrected.visit, failed.visit);
+  await passage.selectOption("first");
+  await share.check();
   await select.selectOption("no-review");
+  assert.ok(!await share.isChecked() && await share.isDisabled());
   assert.deepEqual(JSON.parse(await readDownload(result)),failed);
   assert.doesNotMatch(await readDownload(desk),/Freedom to disagree|Helped and hindered/);
 
@@ -531,6 +562,9 @@ test("a desk can total first visits offline without collecting story notes or co
     "I felt free to disagree: 1","I felt pressure to agree: 1","No answer recorded: 2",
     "Changed their choice: 1","Kept their choice: 1","Not recorded: 1"]) assert.ok(summary.includes(line),line);
   assert.ok(!summary.includes(privateText) && !summary.includes(await label.inputValue()) && !results.some(r=>summary.includes(r.visit)));
+  for (const line of ["Shared observations: 4 of 4","On the first screen: 1","After scrolling: 1",
+    "After opening a control: 1","Never found: 1","Counted: 2 of 3","No taps or clicks: 1",
+    "One: 0","Two or more: 1"]) assert.ok(summary.includes(line),line);
   assert.ok(await coordinator.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
   await load(failed,corrected);
   await status.getByText(/two different results for one visit/i).waitFor();
@@ -545,13 +579,26 @@ test("a desk can total first visits offline without collecting story notes or co
   await totals.waitFor();
   const mixed=await readDownload(save);
   assert.ok(mixed.includes("Answered: 2 of 3") && mixed.includes("Answered: 1 of 3"));
-  assert.equal(mixed.split("Earlier worksheet: 1").length-1,2);
+  assert.equal(mixed.split("Earlier worksheet: 1").length-1,3);
+  const secondEdition = { ...early, format:"story-review-trial/2",visit:results[1].visit,freedom:"free",usefulness:"mixed" };
+  await load(early,secondEdition,corrected,results[3]);
+  await totals.waitFor();
+  const editions = await readDownload(save);
+  for (const line of ["Shared observations: 1 of 4","Earlier worksheet: 2","No observation shared: 1",
+    "Never found: 1","Counted: 0 of 0"]) assert.ok(editions.includes(line),line);
+  await load(results[1],{...results[1],actions:1});
+  await status.getByText(/two different results for one visit/i).waitFor();
+  assert.ok(await save.isDisabled());
   await load(corrected);
   await totals.waitFor();
   const unsure = await readDownload(save);
   assert.ok(unsure.includes("Helped and hindered: 1") && unsure.includes("I’m not sure: 1"));
   assert.equal(unsure.split("Answered: 1 of 1").length-1,2);
   for(const invalid of ["private free text", {...failed,note:privateText}, {...failed,seconds:0},
+    {...failed,passage:"missed"},{...failed,actions:0},{...corrected,passage:privateText},
+    {...results[0],actions:1},{...results[1],actions:0},{...results[3],actions:5},
+    {...results[1],actions:-3},{...results[1],actions:0.5},{...results[1],actions:"1"},
+    {...results[1],actions:Number.MAX_SAFE_INTEGER+1},{...secondEdition,passage:"first"},
     {...failed,freedom:"free"},{...failed,usefulness:"helped"},{...early,freedom:""},
     {...results[0],usefulness:privateText},{...results[0],freedom:null},{...early,format:corrected.format},
     {...failed,effect:"changed"}, {...corrected,seconds:-1}, {...failed,outcome:"other"},
