@@ -3,23 +3,27 @@ Tags: block editor, editing, journalism, fact checking
 Requires at least: 7.0
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 0.2.0
+Stable tag: 0.2.1
 License: MIT
 License URI: https://opensource.org/license/mit
 
-Get a second editorial read inside the block editor. Check a claim against your reporting, try a revision and keep the passages that work.
+Get AI feedback in the WordPress block editor. Check a claim against your reporting and choose which edits to make, adapt or undo.
 
 == Description ==
 
-A writer can ask for a reading of an entire story or a selected passage. Five writing ratings lead back to the words behind them. A separate fact check compares the story with reporting excerpts the writer supplies. You decide which edits belong in the post. You can adapt a suggestion in your own words, keep a passage, copy one finding with a comment or undo an individual change. Saving and publishing use the usual WordPress controls.
+Synthesis Story Review gives you a second read while you write in the WordPress block editor. It points to a passage, explains why a reader might stumble and suggests an edit. You can use the suggestion, put it in your own words or keep the original. You control what gets published.
 
-After activation, open Tools → Story Review. Read the fictional library feature and inspect the gate log. Try the suggested lead and compare the two saved readings. Both examples run in the browser from files installed with the plugin. They require no model account.
+**Would you say twice as many people came?** A library gate counted 12 entries in one hour and 24 in three hours. The same person could walk through twice. In the practice story, compare the opening claim with the gate log, try a more precise sentence and see how the two readings differ.
 
-Choose a rating to see the passage behind it. After an edit in the sidebar, choose Review this revision for another reading on the site's connection. Compare the wording, the reporting and the reasons for the ratings. You can write private feedback beside any passage. You decide what to copy.
+**Try it without WordPress.** [Open the public Story Review editor](https://storyreview.synthesiswork.org/) with a public article or text you have permission to share. Sponsored reviews need no personal API key while the daily allowance lasts. The public site explains where your text goes before you submit it.
+
+**Try it in WordPress.** Choose Live Preview on WordPress.org or open Tools → Story Review after activation. The library story comes with two saved readings. You can try an edit and undo it without sending a draft to an AI service.
+
+**Review your own post.** Open Story Review in the block editor to review a story or one passage. Five ratings point to specific sentences. A separate fact check compares your claims with the reporting you attach. You can copy a finding with a private note and compare revisions. Live reviews use the connection your site administrator chooses.
 
 == Installation ==
 
-1. Upload the release ZIP under Plugins → Add Plugin and activate it.
+1. Under Plugins → Add Plugin, search for Synthesis Story Review. Choose Install Now, then Activate. You can also upload the plugin ZIP.
 2. Try the included library feature under Tools → Story Review.
 3. For live reviews, an administrator opens Settings → Story Review and selects a registered WordPress AI connector and model, or the publisher’s private Story Review service. Choose the eligible roles and site allowance.
 4. Edit a post in the block editor. Open Story Review from the toolbar. On a phone, open Options → Panels → Story Review. Add any reporting excerpts and choose Run review. The panel names the destination before you send the post.
@@ -50,10 +54,18 @@ Story Review assesses what a reader gets from the writing and which claims the s
 = What happens to locked or shared blocks? =
 You can read the finding and copy it. Automatic editing requires a current, editable block and an exact match to the reviewed text. If applying a change would lose inline formatting or overwrite a newer version, the panel asks you to edit that passage yourself.
 
+== Screenshots ==
+
+1. Check a promise against the board notice. A plan to discuss a proposal leaves the decision open.
+2. Choose Adapt to describe what the library gate counted in your own words. Undo changes just that edit.
+
 == Source ==
 The plugin shares its editorial rubric, source checks and review interface with the [open-source project](https://github.com/synthesisengineering/synthesis-story-review). The source and reproducible build are under integrations/wordpress.
 
 == Changelog ==
+
+= 0.2.1 =
+* Try a public article in the standalone editor or practice on the library story before using your own site's connection.
 
 = 0.2.0 =
 * Compare passages, explanations and source checks across readings. Keep or restore a revision in the block editor.

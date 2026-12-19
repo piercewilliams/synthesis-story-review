@@ -18,7 +18,7 @@ const shell='<!doctype html><meta name="viewport" content="width=device-width, i
   '<style>body{margin:0}.interface-interface-skeleton__sidebar{position:absolute;left:0;top:0;bottom:0;width:auto}</style>'+
   '<div class="interface-interface-skeleton__sidebar"><div class="interface-complementary-area editor-sidebar">'+
   '<div class="story-review-panel" id="synthesis-story-review-practice"></div></div></div>'+
-  '<script>window.wp={i18n:{__:text=>text}};window.synthesisStoryReview={base:location.origin+"/",version:"test"};</script>'+
+  '<script>window.wp={i18n:{__:text=>text}};window.synthesisStoryReview={base:location.origin+"/",version:"test",practice:true};</script>'+
   '<script type="module" src="/assets/editor.mjs"></script>';
 
 test("the installed WordPress editor compares only the saved lead and keeps the writer’s other decision",async t=>{
@@ -45,6 +45,13 @@ test("the installed WordPress editor compares only the saved lead and keeps the 
     });
     await page.goto(origin);
     const plan=page.getByRole("region",{name:"Your editing plan"});
+    const publicEditor=page.getByRole("link",{name:"Try Story Review without WordPress",exact:true});
+    await plan.waitFor();
+    assert.equal(await publicEditor.isVisible(),true);
+    assert.equal(await publicEditor.getAttribute("href"),"https://storyreview.synthesiswork.org/");
+    assert.equal(await publicEditor.getAttribute("target"),"_blank");
+    assert.equal(await publicEditor.getAttribute("rel"),"noopener noreferrer");
+    assert.match(await page.locator(".intro").first().innerText(),/saved|practice/i);
     const scores=plan.locator(".component-scores button");
     await scores.first().waitFor();
     assert.equal(await scores.count(),5);

@@ -22,6 +22,44 @@ class InstallationCopyTests(unittest.TestCase):
         cls.html = (ROOT / "index.html").read_text()
         cls.section = cls.html.split("<!-- synthesis-installation:start -->")[1].split("<!-- synthesis-installation:end -->")[0]
 
+    def test_wordpress_example_and_directory_are_distinct_destinations(self):
+        plugin = "https://wordpress.org/plugins/synthesis-story-review/"
+        for name in ("README.md", "index.html", "faq.html"):
+            with self.subTest(name=name):
+                text = (ROOT / name).read_text()
+                pattern = r"\[[^\]]+\]\(([^)]+)\)" if name.endswith(".md") else r'<a [^>]*href="([^"]+)"'
+                links = set(re.findall(pattern, text))
+                self.assertTrue({plugin, plugin + "?preview=1"}.issubset(links))
+        faq = (ROOT / "faq.html").read_text()
+        instructions = faq.split('id="wordpress"', 1)[1].split("</section>", 1)[0]
+        for step in ("Tools → Story Review", "Settings → Story Review", "Run review"):
+            self.assertIn(step, instructions)
+
+    def test_wordpress_directory_is_in_each_footer_and_practice_is_optional(self):
+        directory = "https://wordpress.org/plugins/synthesis-story-review/"
+        for page in ROOT.glob("*.html"):
+            body = page.read_text()
+            if "<footer" not in body:
+                continue
+            with self.subTest(page=page.name):
+                footer = body.split("<footer", 1)[1].split("</footer>", 1)[0]
+                link = re.search(r'<a [^>]*href="' + re.escape(directory) + r'"[^>]*>WordPress plugin</a>', footer)
+                self.assertIsNotNone(link)
+                self.assertIn('rel="noopener noreferrer"', link[0])
+                self.assertIn('target="_blank"', link[0])
+        intro = self.html.split('class="editor-deck">', 1)[1].split("</p>", 1)[0]
+        self.assertIn("AI", intro)
+        self.assertIn("reporting", intro)
+        self.assertIn("draft", intro)
+
+    def test_rename_faq_matches_the_installed_command(self):
+        faq = (ROOT / "faq.html").read_text()
+        rename = faq.split('id="formerly-slopcheck"', 1)[1].split("</section>", 1)[0]
+        package = json.loads((ROOT / "packages/npm/package.json").read_text())
+        self.assertIn("<code>synthesis-story-review</code>", rename)
+        self.assertIn("synthesis-story-review", package["bin"])
+        self.assertNotIn("<code>slopcheck</code>", rename)
+
     def test_name_and_old_identity_at_every_public_entry(self):
         for page in ROOT.glob("*.html"):
             with self.subTest(page=page.name):
