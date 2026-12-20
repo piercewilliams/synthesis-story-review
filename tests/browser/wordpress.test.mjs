@@ -12,6 +12,7 @@ import {libraryTrial} from "../../library-reading.mjs";
 import {reviewEngineVersion,serializeReview} from "../../review-contract.mjs";
 import {readArticle} from "../../article-review.mjs";
 import {checkDecisionJumps} from "./decision-jumps.mjs";
+import {checkReportingQuestions} from "./reporting-questions.mjs";
 
 const button=(root,name)=>root.getByRole("button",{name,exact:true});
 const origin="https://wordpress.example.test";
@@ -53,6 +54,10 @@ async function withInstalledEditor(t,exercise,{post=false,mode="private",access=
     await page.close();
   }
 }
+
+test("the library practice in WordPress lets a writer copy reporting questions separately",async t=>{
+  await withInstalledEditor(t,page=>checkReportingQuestions(page,"wordpress"));
+});
 
 test("keyboard routes to editing choices in the installed WordPress example",async t=>{
   await withInstalledEditor(t,async page=>{

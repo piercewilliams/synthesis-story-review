@@ -3,7 +3,7 @@ Tags: block editor, editing, journalism, fact checking
 Requires at least: 7.0
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 0.3.6
+Stable tag: 0.3.7
 License: MIT
 License URI: https://opensource.org/license/mit
 
@@ -20,6 +20,8 @@ Synthesis Story Review gives you a second read while you write in the WordPress 
 **Try it in WordPress.** Choose Live Preview on WordPress.org or open Tools → Story Review after activation. The library story comes with two saved readings. You can try an edit and undo it without sending a draft to an AI service.
 
 **Review your own post.** Open Story Review in the block editor to review a story or one passage. Five ratings point to specific sentences. A separate fact check compares your claims with the reporting you attach. You can copy a finding with a private note and compare revisions. Live reviews use the connection your site administrator chooses.
+
+**Planning your next call?** Use **Copy question** to take a question into your interview notes. To share a reporting plan with a colleague, open **Choose notes for an editor** and select the questions you want. The preview shows who to ask. Source excerpts have their own checkboxes.
 
 == Installation ==
 
@@ -90,6 +92,9 @@ You can read the finding and copy it. Automatic editing requires a current, edit
 The plugin shares its editorial rubric, source checks and review interface with the [open-source project](https://github.com/synthesisengineering/synthesis-story-review). The source and reproducible build are under integrations/wordpress.
 
 == Changelog ==
+
+= 0.3.7 =
+* Copy one interview question or choose questions to share with an editor. Review the exact text before copying.
 
 = 0.3.6 =
 * Use the keyboard to go straight to a passage to change, a detail to keep or a claim to check.

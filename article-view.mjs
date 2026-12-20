@@ -572,6 +572,16 @@ export function revisionComparison(changedPassages,conditions,earlier,reading,re
   return box;
 }
 
+// The saved report, the interview prompts and the editor's notes use the same order.
+export function reportingQuestions(decision) {
+  const questions = [];
+  for (const [key, prefix] of [["followUp", "A question for "], ["recordCheck", "Check the count with "]]) {
+    const prompt = decision?.[key];
+    if (prompt) questions.push({key, heading:prefix + prompt.who, prompt});
+  }
+  return questions;
+}
+
 export function copyControl(label, getText, emptyMessage = "Select a note to copy first.") {
   const group = el("div", null, "copy-control");
   const copy = button(label, "note-button");
@@ -604,7 +614,7 @@ export function copyControl(label, getText, emptyMessage = "Select a note to cop
     }
   });
   group.append(copy, notice, fallback);
-  return {group, copy, clear() {
+  return {group, copy, fallback, clear() {
     generation++;
     fallback.value = "";
     fallback.hidden = true;
@@ -625,19 +635,24 @@ function editingWorkflow(reading, textarea, onEdit, options, onUpdate) {
   const entries = el("ul");
   const handoff = el("details", null, "selected-handoff");
   const choices = el("div");
+  const count = el("p", null, "selection-count");
+  count.setAttribute("role", "status");
   const preview = el("textarea");
   preview.readOnly = true;
+  preview.rows = 14; // Room for both questions in browsers without field-sizing.
   preview.setAttribute("aria-label", "Selected notes to copy");
   const copyNotes = copyControl("Copy selected notes", () => preview.value);
   const copyStory = options.storyCopy ?? copyControl("Copy revised story", () => textarea.value);
   function updatePreview() {
-    preview.value = Array.from(choices.querySelectorAll("input:checked"), check => check.value).join("\n\n");
+    const selected = Array.from(choices.querySelectorAll("input:checked"), check => check.value);
+    count.textContent = selected.length === 1 ? "1 note selected" : selected.length ? selected.length + " notes selected" : "";
+    preview.value = selected.join("\n\n");
     preview.hidden = !preview.value;
     copyNotes.clear();
   }
   handoff.append(el("summary", "Choose notes for an editor"),
-    el("p", "Choose the passages and reporting questions to include. Each source excerpt has its own choice."),
-    choices, preview, copyNotes.group);
+    el("p", "Choose what to share. Each question includes who to ask. Source excerpts stay out unless you select them."),
+    choices, count, preview, copyNotes.group);
   const reread = options.reviewAgain && button("Review this revision", "note-button");
   if (reread) reread.addEventListener("click", options.reviewAgain);
   ledger.append(heading, entries, copyStory.group, handoff);
@@ -674,7 +689,7 @@ function editingWorkflow(reading, textarea, onEdit, options, onUpdate) {
     for (const row of reading.profile) row.kept = draft.isKept(row) && !draft.range(row)?.changed;
   }
 
-  function optionalNote(key, label, value) {
+  function optionalNote(key, label, detail, value = label + "\n" + detail) {
     const line = el("label");
     const check = el("input");
     check.type = "checkbox";
@@ -684,7 +699,9 @@ function editingWorkflow(reading, textarea, onEdit, options, onUpdate) {
       if (check.checked) reportChoices.set(key, value); else reportChoices.delete(key);
       updatePreview();
     });
-    line.append(check, " ", label);
+    const words = el("span");
+    words.append(el("strong",label), " ", detail);
+    line.append(check, words);
     choices.append(line);
   }
 
@@ -699,8 +716,7 @@ function editingWorkflow(reading, textarea, onEdit, options, onUpdate) {
       undo.addEventListener("click", () => undoEdit(item, heading));
       row.append(el("strong", label), " ", el("q", change.after.text), " ", undo);
       entries.append(row);
-      optionalNote("edit:" + draft.key(item), label + " · " + change.after.text,
-        label + "\n" + change.after.text);
+      optionalNote("edit:" + draft.key(item), label, change.after.text);
     }
     for (const item of draft.keeps.values()) {
       const range = draft.range(item);
@@ -709,7 +725,7 @@ function editingWorkflow(reading, textarea, onEdit, options, onUpdate) {
       const row = el("li");
       row.append(el("strong", label), " ", el("q", item.quote));
       entries.append(row);
-      optionalNote("keep:" + draft.key(item), label + " · " + item.quote, label + "\n" + item.quote);
+      optionalNote("keep:" + draft.key(item), label, item.quote);
     }
     for (const [key, item] of tasks) {
       const reporting = anchors.has(item);
@@ -719,12 +735,15 @@ function editingWorkflow(reading, textarea, onEdit, options, onUpdate) {
       // Copying is opt-in for these exact words, including the source decision.
       if (reportChoices.get("task:" + key) !== value) reportChoices.delete("task:" + key);
       entries.append(el("li", label + " · " + text));
-      optionalNote("task:" + key, label + " · " + text, value);
+      optionalNote("task:" + key, label, text, value);
+    }
+    for (const {key, heading, prompt} of reportingQuestions(reading.reportingDecision)) {
+      optionalNote("question:" + key, heading, prompt.question);
     }
     for (const note of reading.facts.filter(note => Number.isFinite(reportingPriority(note)))) {
       const key = draft.key(anchors.get(note));
-      optionalNote("fact:" + key, "Check · " + note.quote, "Still to check\n" + note.quote);
-      if (note.evidence?.quote) optionalNote("source:" + key, "Include cited excerpt from " + note.evidence.name + " · " + note.evidence.quote,
+      optionalNote("fact:" + key, "Check", note.quote, "Still to check\n" + note.quote);
+      if (note.evidence?.quote) optionalNote("source:" + key, "Include cited excerpt from " + note.evidence.name, note.evidence.quote,
         note.evidence.name + "\n" + note.evidence.quote);
     }
     if (!choices.children.length) choices.append(el("p", "Decisions and open reporting questions appear here when available."));
@@ -966,7 +985,7 @@ export function writerQuestionPanel(answer, locatePassage) {
 }
 
 export function reportingPanel(decision, locatePassage) {
-  const {passage,evidence,followUp,recordCheck} = decision;
+  const {passage,evidence} = decision;
   const panel = el("section",null,"reporting-decision");
   panel.setAttribute("aria-label","Start with the reporting");
   const title = el("h3",decision.action);
@@ -991,11 +1010,18 @@ export function reportingPanel(decision, locatePassage) {
     columns.append(record);
   }
   panel.append(columns);
-  for (const prompt of [followUp,recordCheck]) {
-    if (!prompt) continue;
+  let activeCopy;
+  for (const {heading, prompt} of reportingQuestions(decision)) {
     const question = el("div",null,"reporting-follow-up");
-    const label = prompt===recordCheck ? "Check the count with " : "A question for ";
-    question.append(el("h4",label+prompt.who),el("p",prompt.question,"reporting-question"),el("p",prompt.impact));
+    const control = copyControl("Copy question", () => prompt.question);
+    const label = "Copy question for " + prompt.who;
+    control.copy.setAttribute("aria-label", label);
+    control.fallback.setAttribute("aria-label", label + " manually");
+    control.copy.addEventListener("click", () => {
+      if (activeCopy !== control) activeCopy?.clear();
+      activeCopy = control;
+    });
+    question.append(el("h4",heading),el("p",prompt.question,"reporting-question"),el("p",prompt.impact),control.group);
     panel.append(question);
   }
   return panel;

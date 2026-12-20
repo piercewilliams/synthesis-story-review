@@ -11,6 +11,7 @@ import { chromium, devices, webkit } from "playwright-core";
 import { axes } from "../../article-review.mjs";
 import { libraryStory, libraryTrial } from "../../library-reading.mjs";
 import { checkDecisionJumps } from "./decision-jumps.mjs";
+import { checkReportingQuestions } from "./reporting-questions.mjs";
 
 test("a writer can try WordPress without sending or replacing the open draft", async t => {
   const {browser,url}=await openSite(t,{},process.env.STORY_REVIEW_TEST_BROWSER==="webkit" ? webkit : chromium);
@@ -1434,6 +1435,25 @@ test("a reader can open the scoring answer directly and understand the separate 
   const levels = page.locator('section[aria-labelledby="rings"]');
   assert.match(await levels.innerText(), /missing score never counts as zero/i);
   assert.doesNotMatch(await levels.innerText(), /the library feature/i);
+});
+
+test("the library practice lets a writer copy reporting questions separately",async t=>{
+  const {browser,url}=await openSite(t,{},process.env.STORY_REVIEW_TEST_BROWSER==="webkit" ? webkit : chromium);
+  for (const options of [{viewport:{width:1366,height:900}},devices["iPhone 13"],{viewport:{width:320,height:640}}]) {
+    const page=await browser.newPage(options);
+    page.setDefaultTimeout(5000);
+    const unexpected=[];
+    await page.route("**/*",route=>{
+      const request=route.request();
+      if(request.method()==="GET" && new URL(request.url()).origin===url && !request.url().includes("/api/")) return route.continue();
+      unexpected.push(request.url());
+      return route.abort();
+    });
+    await page.goto(url+"/article-example.html");
+    await checkReportingQuestions(page,"website");
+    assert.deepEqual(unexpected,[]);
+    await page.close();
+  }
 });
 
 test("keyboard routes to editing choices in the full article example",async t=>{
