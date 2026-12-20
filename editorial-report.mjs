@@ -1,13 +1,13 @@
 import { ratingDecision } from "./article-review.mjs";
 import { pointScorecard } from "./article-edits.mjs";
-import { factLabels, scoreCaption } from "./article-view.mjs";
+import { factLabels, reportingQuestions, scoreCaption } from "./article-view.mjs";
 
 // Both the printable report and the browser show the reviewer's validated passages.
 function reportSections(review) {
   const sections = [];
   const add = (tag, text) => { if (text) sections.push({tag, text}); };
   if (review.reportingDecision) {
-    const {passage,action,why,evidence,followUp,recordCheck} = review.reportingDecision;
+    const {passage,action,why,evidence} = review.reportingDecision;
     add("h3","Start with the reporting");
     add("h4",action);
     add("p",why);
@@ -17,9 +17,8 @@ function reportSections(review) {
       add("p",evidence.name + " · paragraph " + evidence.paragraph);
       add("blockquote",evidence.quote);
     }
-    for (const prompt of [followUp,recordCheck]) {
-      if (!prompt) continue;
-      add("h4",(prompt===recordCheck ? "Check the count with " : "A question for ") + prompt.who);
+    for (const {heading,prompt} of reportingQuestions(review.reportingDecision)) {
+      add("h4",heading);
       add("p",prompt.question);
       add("p",prompt.impact);
     }

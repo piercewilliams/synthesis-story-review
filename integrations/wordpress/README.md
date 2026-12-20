@@ -62,6 +62,8 @@ After choosing **Use** or **Adapt**, select **Review this revision** in **Your e
 
 For a no-key demonstration, open **Tools → Story Review**. Read the gate log and the question for the man at the scanner. Choose **Keep** on the closing scene and **Use** on the attendance claim. **Compare the saved readings** shows why the clarity score changed and what to ask the board clerk. **Restore earlier wording** brings the first claim back and keeps your choice about the closing scene. If you change other words, you can keep editing without getting a score for a different draft.
 
+Use **Copy question** to take one question into your interview notes. To share a reporting plan, open **Choose notes for an editor**. In the library example you can select the visitor question, the records question or both. The preview pairs each question with the person to ask. Source excerpts have separate checkboxes. If your browser blocks the clipboard, use your device’s Copy command on the selected text.
+
 ## Checking a build
 
 Run the packaging tests from the repository root. They require PHP on the command path or the `PHP_BINARY` environment variable pointing to a PHP executable. The tests compare the packaged adapter with the standalone reviewer for a full story, an excerpt, a question from the writer, an ordered guide, independent FAQ answers, question headings without an assigned reading order, linked records, page components, sports listings and Unicode text.

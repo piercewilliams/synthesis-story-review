@@ -13,6 +13,21 @@ import { readFileSync } from "node:fs";
 import { libraryStory } from "../library-reading.mjs";
 import { footbridge } from "../footbridge-reading.mjs";
 import { retainReporting } from "../hosting/source-retention.mjs";
+import { reportingQuestions } from "../article-view.mjs";
+
+test("reporting questions keep the right person and purpose even when only one is available", () => {
+  const followUp = {who:"a visitor",question:"Why did you come?",impact:"An interview could change the lead."};
+  const recordCheck = {who:"the librarian",question:"Who counts visitors?",impact:"Test the claim."};
+  assert.deepEqual(reportingQuestions(),[]);
+  assert.deepEqual(reportingQuestions({followUp:null}),[]);
+  const questions = reportingQuestions({followUp,recordCheck});
+  assert.deepEqual(questions.map(({heading,prompt})=>[heading,prompt.question]),[
+    ["A question for a visitor",followUp.question],
+    ["Check the count with the librarian",recordCheck.question]
+  ]);
+  assert.deepEqual(reportingQuestions({recordCheck}),[questions[1]]);
+  assert.deepEqual(reportingQuestions({followUp}),[questions[0]]);
+});
 
 test("a reporting decision distinguishes what the notice settles from what a walker still needs", async () => {
   const input = {draftId:"crossing",...footbridge.input};
