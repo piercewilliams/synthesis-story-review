@@ -14,4 +14,10 @@ The chat instructions call for a calculator when showing the average. A chat wit
 
 ## Do I need a plugin?
 
+If you have the Synthesis Story Review plugin, select it in a new chat and paste the draft and any reporting you want it to compare. The plugin supplies the instructions and a calculator for the five ratings. You choose what to revise. [Read the plugin privacy policy](chat-privacy.md).
+
 You can paste the review instructions into an ordinary ChatGPT conversation. If you already have a SlopCheck plugin that returns an older five-position scale, paste the current instructions into that chat to request the updated scoring. For an interactive radar chart and side-by-side source comparisons, use the web editor. [Current review instructions](claude-project.md#instructions-to-copy) · [Public editor](https://storyreview.synthesiswork.org/).
+
+## Inspect the plugin
+
+The [listing](chat-plugin/plugin.json), [skill introduction](chat-plugin/intro.md), [shared instructions](claude-project.md#instructions-to-copy) and [calculator](chat_score.py) are open source. From the repository root, run `python3 scripts/build_chat_plugin.py story-review.zip` with a new output filename. The [package tests](../tests/test_chat_plugin.py) check the listing, the files a writer receives, and how the calculator handles missing ratings and ties. Building a ZIP leaves publication to the maintainer.
