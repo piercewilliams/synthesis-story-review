@@ -1,0 +1,39 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "synthesis-story-review",
+  "version": "1.1.2",
+  "description": "Review an article against five editorial criteria and compare its claims with a source supplied by the writer.",
+  "author": {
+    "name": "Rajiv Pant",
+    "url": "https://github.com/synthesisengineering/synthesis-story-review"
+  },
+  "license": "MIT",
+  "homepage": "https://storyreview.synthesiswork.org/",
+  "repository": "https://github.com/synthesisengineering/synthesis-story-review",
+  "keywords": [
+    "writing",
+    "journalism",
+    "editing",
+    "fact checking"
+  ],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Synthesis Story Review",
+        "shortDescription": "A second read on your story",
+        "longDescription": "Synthesis Story Review (formerly SlopCheck) gives reporters and writers a second read on a draft or published story. Start with a passage to change, a detail worth keeping and a question to check. See the words behind five writing ratings. Add a reporting record to see which claims it supports and which still need reporting. A gate log, for example, can count one visitor twice. The plugin gives a written review in ChatGPT or Codex. The separate web editor includes a radar chart and side-by-side source comparisons.",
+        "developerName": "Rajiv Pant",
+        "category": "Productivity",
+        "websiteURL": "https://storyreview.synthesiswork.org/",
+        "supportURL": "https://github.com/synthesisengineering/synthesis-story-review/issues",
+        "defaultPrompt": [
+          "Give me five passage-backed ratings for the article I paste next.",
+          "Compare the factual claims in my draft with the source I supply."
+        ],
+        "composerIcon": "./assets/story-review.png",
+        "logo": "./assets/story-review.png",
+        "privacyPolicyURL": "https://github.com/synthesisengineering/synthesis-story-review/blob/main/platforms/chat-privacy.md"
+      }
+    }
+  }
+}
