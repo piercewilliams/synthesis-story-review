@@ -1,6 +1,6 @@
 {
   "name": "@synthesiswork/story-review",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Synthesis Story Review (formerly SlopCheck) reviews writing quality and identifies claims to check.",
   "license": "MIT",
   "author": "Rajiv Pant",

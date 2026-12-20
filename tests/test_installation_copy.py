@@ -2,7 +2,9 @@
 from pathlib import Path
 import json
 import re
+import runpy
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 PUBLISHED = (
@@ -149,7 +151,14 @@ class InstallationCopyTests(unittest.TestCase):
 
     def test_npm_package_version_is_the_cli_user_agent_version(self):
         version = json.loads((ROOT / "packages/npm/package.json").read_text())["version"]
-        self.assertIn(f'"synthesis-story-review/{version}"', (ROOT / "cli/story_review.py").read_text())
+        cli = runpy.run_path(str(ROOT / "cli/story_review.py"))
+        with patch("urllib.request.build_opener") as connect:
+            request = connect.return_value.open
+            request.side_effect = OSError("stop before sending")
+            with self.assertRaises(cli["ArticleInputError"]):
+                cli["fetch_article"]("https://example.org/report")
+            request.assert_called_once()
+            self.assertEqual(request.call_args.args[0].get_header("User-agent"), f"synthesis-story-review/{version}")
 
 
 if __name__ == "__main__":
