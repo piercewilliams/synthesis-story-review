@@ -6,6 +6,7 @@ This package installs a command that reviews an article from a file, standard in
 
 ~~~sh
 npm install -g @synthesiswork/story-review
+synthesis-story-review --version
 synthesis-story-review --help
 synthesis-story-review --list-models
 ~~~

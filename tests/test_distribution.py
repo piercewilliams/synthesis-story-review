@@ -1,8 +1,11 @@
 """Exercise real installer and package boundaries without provider calls."""
+import gzip
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -44,6 +47,39 @@ class DistributionTests(unittest.TestCase):
     def install(self):
         return subprocess.run(["sh", str(self.release / "install.sh")], env=self.env,
                               text=True, capture_output=True)
+
+    def assert_version(self, binary):
+        result = subprocess.run([str(binary), "--version"], env=self.env,
+                                stdin=subprocess.DEVNULL, text=True, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), f"Synthesis Story Review {VERSION}")
+        self.assertEqual(result.stderr, "")
+
+    def test_installed_manual_works_outside_the_repository(self):
+        self.assertEqual(self.install().returncode, 0)
+        folder = self.target / f".synthesis-story-review-{VERSION}"
+        guide = (folder / "README.md").read_text()
+        links = re.findall(r"\]\(([^)]+)\)", guide)
+        tagged = f"https://github.com/synthesisengineering/synthesis-story-review/blob/v{VERSION}/"
+        for path in ("editorial-rubric.json", "hosting/MACHINE-REVIEW.md"):
+            self.assertIn(tagged + path, links)
+            self.assertTrue((ROOT / path).is_file())
+        for link in links:
+            if not link.startswith(("https://", "#")):
+                self.assertTrue((folder / link.split("#")[0]).is_file(), link)
+        self.assertIn("synthesis-story-review --version", guide)
+        self.assertIn("synthesis-story-review --preview", guide)
+
+    def test_installed_command_prints_version_without_opening_a_draft(self):
+        self.assertEqual(self.install().returncode, 0)
+        self.assert_version(self.target / "synthesis-story-review")
+
+    def test_release_compression_is_independent_of_python_defaults(self):
+        payload = self.payload.read_bytes()
+        expected = io.BytesIO()
+        with gzip.GzipFile(filename="", mode="wb", fileobj=expected, mtime=0, compresslevel=9) as stream:
+            stream.write(gzip.decompress(payload))
+        self.assertEqual(hashlib.sha256(payload).digest(), hashlib.sha256(expected.getvalue()).digest())
 
     def test_public_installers_identify_the_product_and_install_one_command(self):
         command = "synthesis-story-review"
@@ -164,7 +200,6 @@ class DistributionTests(unittest.TestCase):
         self.assertFalse(set(p.get("scripts", {})) & {"preinstall", "install", "postinstall"})
 
     def test_generated_brew_wrapper_runs_the_cli_with_its_python(self):
-        import re
         import textwrap
         python_bin = self.base / "brew python" / "bin"
         python_bin.mkdir(parents=True)
@@ -183,6 +218,7 @@ class DistributionTests(unittest.TestCase):
         self.assertNotIn('#{', script)
         wrapper.write_text(script)
         wrapper.chmod(0o755)
+        self.assert_version(wrapper)
         result = subprocess.run([str(wrapper), "--list-models"], env=dict(self.env, PATH="/usr/bin:/bin"),
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -242,18 +278,17 @@ class DistributionTests(unittest.TestCase):
                                  "--ignore-scripts", "--offline", "--no-audit", "--no-fund", str(archive)],
                                 env=self.env, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
-        for binary in (prefix / "bin/synthesis-story-review",):
-            result = subprocess.run([str(binary), "--list-models"], env=self.env, capture_output=True, text=True)
-            self.assertEqual(result.returncode, 0, result.stderr)
         consumer = self.base / "bun-consumer"
         consumer.mkdir()
         (consumer / "package.json").write_text('{"name":"fixture","private":true}')
         result = subprocess.run([bun, "add", "--ignore-scripts", "--no-progress", str(archive)],
                                 cwd=consumer, env=self.env, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
-        result = subprocess.run([str(consumer / "node_modules/.bin/synthesis-story-review"), "--list-models"],
-                                env=self.env, capture_output=True, text=True)
-        self.assertEqual(result.returncode, 0, result.stderr)
+        for binary in (prefix / "bin/synthesis-story-review", consumer / "node_modules/.bin/synthesis-story-review"):
+            with self.subTest(binary=binary):
+                self.assert_version(binary)
+                result = subprocess.run([str(binary), "--list-models"], env=self.env, capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse((self.home / ".claude").exists())
         self.assertFalse((self.home / ".codex").exists())
 

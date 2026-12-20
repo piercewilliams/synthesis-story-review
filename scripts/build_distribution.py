@@ -30,11 +30,16 @@ def main():
     output.parent.mkdir(parents=True, exist_ok=True)
     output = output.parent.resolve() / output.name
     output.mkdir()
-    members = {name: ROOT / name for name in ("cli/story_review.py", "LICENSE", "README.md")}
+    # The archive contains the command and its manual, without the rest of the repository.
+    # Resolve the manual's source links against the tag the reader installed.
+    tag = f"https://github.com/synthesisengineering/synthesis-story-review/blob/v{version}/"
+    guide = (ROOT / "cli/README.md").read_text(encoding="utf-8").replace("](../", "](" + tag)
+    members = {name: (ROOT / name).read_bytes() for name in ("cli/story_review.py", "LICENSE")}
+    members["README.md"] = guide.encode("utf-8")
     stream = io.BytesIO()
     with tarfile.open(fileobj=stream, mode="w") as tar:
         for relative in sorted(members):
-            data = members[relative].read_bytes()
+            data = members[relative]
             info = tarfile.TarInfo("synthesis-story-review-%s/%s" % (version, relative))
             info.size = len(data)
             info.mode = 0o755 if relative == "cli/story_review.py" else 0o644
@@ -42,7 +47,9 @@ def main():
             tar.addfile(info, io.BytesIO(data))
     archive_name = "synthesis-story-review-%s.tar.gz" % version
     with (output / archive_name).open("wb") as dest:
-        with gzip.GzipFile(filename="", mode="wb", fileobj=dest, mtime=0) as compressed:
+        # Python versions have different gzip defaults. The installer and package
+        # recipes verify the compressed bytes, so choose the level explicitly.
+        with gzip.GzipFile(filename="", mode="wb", fileobj=dest, mtime=0, compresslevel=9) as compressed:
             compressed.write(stream.getvalue())
     digest = hashlib.sha256((output / archive_name).read_bytes()).hexdigest()
     installer = (ROOT / "packages/curl/install.sh").read_text().replace("@VERSION@", version).replace("@ARCHIVE_SHA256@", digest)
