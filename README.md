@@ -14,7 +14,7 @@ A fresh sponsored review sends up to 48,000 characters to the provider named in 
 
 [Try the library story in WordPress](https://wordpress.org/plugins/synthesis-story-review/?preview=1) without installing anything or entering an API key. Check the opening claim against the gate log, try a different lead and keep the closing scene.
 
-[Check your WordPress and PHP versions](integrations/wordpress/compatibility-0.3.6.md) and [install the plugin](https://wordpress.org/plugins/synthesis-story-review/). An administrator sets up the site’s reviewer under **Settings → Story Review**. Open **Story Review** in the block editor and choose which suggestions to use. You control when to save or publish. [Build and test the plugin](integrations/wordpress/README.md)
+[Check your WordPress and PHP versions](integrations/wordpress/compatibility-0.3.7.md) and [install the plugin](https://wordpress.org/plugins/synthesis-story-review/). An administrator sets up the site’s reviewer under **Settings → Story Review**. Open **Story Review** in the block editor and choose which suggestions to use. You control when to save or publish. [Build and test the plugin](integrations/wordpress/README.md)
 
 ## Compare drafts or review articles in another system
 
