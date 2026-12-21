@@ -36,6 +36,9 @@ class EditorialArtifact(unittest.TestCase):
         self.assertEqual(actual["meta"]["editorialRubric"], {"version":rubric["version"], "sha256":digest})
         for request in actual["requests"][1:]:
             self.assertEqual(request, actual["requests"][0])
+        for axis in rubric["axes"]:
+            self.assertEqual(actual["requests"][0]["systemPrompt"].count(axis["question"]), 1, axis["id"])
+            self.assertEqual(story_review.EDITORIAL_RUBRIC.count(axis["question"]), 1, axis["id"])
         for rule in rubric["evidenceRules"]:
             self.assertIn(rule["instruction"], actual["requests"][0]["systemPrompt"])
             self.assertIn(rule["instruction"], story_review.EDITORIAL_RUBRIC)
@@ -54,9 +57,6 @@ class EditorialArtifact(unittest.TestCase):
         copied = chat.split("## Instructions to copy", 1)[1].split("```text", 1)[1].split("```", 1)[0]
         stated = [line for line in copied.splitlines() if "Contribution" in line]
         self.assertEqual(stated, ["• Contribution — " + question], "instructions to copy into Claude or ChatGPT")
-
-        add_on = (ROOT / "integrations" / "google-docs" / "EditorialReview.gs").read_text(encoding="utf-8")
-        self.assertTrue(question in add_on, "Google Docs add-on")
 
     def test_archived_reviews_do_not_acquire_a_new_rubric(self):
         script = """

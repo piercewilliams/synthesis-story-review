@@ -5,6 +5,7 @@ import vm from "node:vm";
 
 const source = readFileSync(new URL("../integrations/google-docs/Code.gs", import.meta.url), "utf8");
 const companion = readFileSync(new URL("../integrations/google-docs/EditorialReview.gs", import.meta.url), "utf8");
+const rubric = JSON.parse(readFileSync(new URL("../editorial-rubric.json", import.meta.url), "utf8"));
 const example = JSON.parse(readFileSync(new URL("./integration-passage.json", import.meta.url)));
 const defaultReading = JSON.stringify({change: null, keep: {quote: "A fictional draft.", advice: "A saved reading."}, checks: []});
 function installation(settings = {}, reading = defaultReading) {
@@ -28,6 +29,9 @@ test("the Docs action returns a passage edit and a separate reporting question w
     const report = service.analyzeText(example.draft, options);
     const payload = JSON.parse(requests[0].options.payload);
     const system = options.useByok ? payload.messages[0].content : payload.systemPrompt;
+    for (const {id, question} of rubric.axes) {
+      assert.equal(system.split(question).length - 1, 1, id);
+    }
     assert.match(system, /synthesis-editorial-rubric\/1/);
     assert.match(report, /What to change[\s\S]*What to keep[\s\S]*What still needs checking/);
     assert.ok(report.includes(example.response.keep.quote));
