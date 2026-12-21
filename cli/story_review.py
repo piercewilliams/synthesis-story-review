@@ -240,7 +240,7 @@ PROVIDER_CALL = {
 # BEGIN bundled editorial rubric
 RUBRIC_TEXT = r"""{
   "schema": "synthesis-editorial-rubric/1",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "axes": [
     {
       "id": "reader-value",
@@ -250,7 +250,7 @@ RUBRIC_TEXT = r"""{
     {
       "id": "contribution",
       "label": "Contribution",
-      "question": "What does the writer add through reporting, observation or bringing facts together?"
+      "question": "What does the writer add through reporting, observation, bringing facts together or choosing what helps a reader make sense of them?"
     },
     {
       "id": "specificity",

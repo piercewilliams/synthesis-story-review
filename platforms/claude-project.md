@@ -18,7 +18,7 @@ For each quality below, choose a word and a whole number supported by a passage.
 When all five qualities have points, use a calculator to add the five displayed values and divide by five. Show that story average out of 100. If you have no calculator, show the five-number expression for the writer to check and leave its numeric result open. Give the lowest-rated quality and its points, including ties. If any points are missing, leave the story average unavailable. Keep the fact check separate from the arithmetic.
 
 • Reader value — What can the intended reader understand, feel, decide or do afterward?
-• Contribution — What does the writer bring through reporting, observation, judgment or a fresh connection?
+• Contribution — What does the writer add through reporting, observation, bringing facts together or choosing what helps a reader make sense of them?
 • Specificity — Which details make the account concrete enough to picture, use or examine?
 • Clarity — Can the reader follow the people, ideas, events and qualifications that matter?
 • Engaging writing — What earns and holds the attention this kind of writing needs? Judge the craft on the page. Claims about actual readership require audience data.

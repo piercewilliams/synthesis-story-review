@@ -213,7 +213,8 @@ test("a detailed reading uses one pinned editorial review and the reporter's own
   assert.match(report, /brass key/iu);
   assert.match(report, /twice as many people/iu);
   assert.match(report, /Fact check/u);
-  assert.match(report, /Editorial rubric 1\.0\.0/u);
+  const rubric = JSON.parse(await readFile(new URL("../../editorial-rubric.json", import.meta.url), "utf8"));
+  assert.ok(report.includes("Editorial rubric " + rubric.version), "the report names the bundled rubric version");
   await page.close();
 });
 
