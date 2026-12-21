@@ -1886,6 +1886,25 @@ test("a reporter can learn, rehearse a review and return to an untouched draft",
   assert.deepEqual(posts, []);
 });
 
+test("a writer can follow the contributor credit without leaving a draft", async t => {
+  const {browser, url} = await openSite(t);
+  const page = await browser.newPage({javaScriptEnabled:false, viewport:{width:320,height:750}});
+  await page.goto(url);
+  const draft = page.locator("#content");
+  await draft.fill("My unfinished story.");
+  const credit = page.getByRole("contentinfo").getByRole("link", {name:/Pierce Williams/});
+  assert.ok(await credit.isVisible());
+  const [about] = await Promise.all([page.waitForEvent("popup", {timeout:5000}), credit.click()]);
+  await about.waitForLoadState();
+  assert.equal(about.url(), url + "/about.html#contributors");
+  const contributors = about.getByRole("region", {name:"Contributors"});
+  assert.equal(await contributors.getByRole("link", {name:"Pierce Williams"}).getAttribute("href"),
+    "https://github.com/synthesisengineering/synthesis-story-review/pull/107");
+  await contributors.getByRole("link", {name:"Contribution question"}).click();
+  assert.equal(about.url(), url + "/quality-profile.html#contribution");
+  assert.equal(await draft.inputValue(), "My unfinished story.");
+});
+
 test("the introduction, walkthrough, rubric and FAQ are readable without scripts on a narrow screen", async t => {
   const {browser, url} = await openSite(t);
   const page = await browser.newPage({javaScriptEnabled:false, viewport:{width:320,height:750}});
