@@ -1,7 +1,9 @@
 """A released editorial review must use the same public rules on each surface."""
 import hashlib
+import html
 import json
 from pathlib import Path
+import re
 import subprocess
 import unittest
 
@@ -37,6 +39,24 @@ class EditorialArtifact(unittest.TestCase):
         for rule in rubric["evidenceRules"]:
             self.assertIn(rule["instruction"], actual["requests"][0]["systemPrompt"])
             self.assertIn(rule["instruction"], story_review.EDITORIAL_RUBRIC)
+
+    def test_every_surface_asks_the_same_contribution_question(self):
+        rubric = json.loads((ROOT / "editorial-rubric.json").read_bytes())
+        question = next(axis["question"] for axis in rubric["axes"] if axis["id"] == "contribution")
+
+        guide = (ROOT / "quality-profile.html").read_text(encoding="utf-8")
+        sections = re.findall(r'<article id="contribution">(.*?)</article>', guide, re.S)
+        shown = [html.unescape(text) for section in sections
+                 for text in re.findall(r'<p class="axis-question">(.*?)</p>', section, re.S)]
+        self.assertEqual(shown, [question], "scoring guide")
+
+        chat = (ROOT / "platforms" / "claude-project.md").read_text(encoding="utf-8")
+        copied = chat.split("## Instructions to copy", 1)[1].split("```text", 1)[1].split("```", 1)[0]
+        stated = [line for line in copied.splitlines() if "Contribution" in line]
+        self.assertEqual(stated, ["• Contribution — " + question], "instructions to copy into Claude or ChatGPT")
+
+        add_on = (ROOT / "integrations" / "google-docs" / "EditorialReview.gs").read_text(encoding="utf-8")
+        self.assertTrue(question in add_on, "Google Docs add-on")
 
     def test_archived_reviews_do_not_acquire_a_new_rubric(self):
         script = """
