@@ -126,6 +126,8 @@ class InstallationCopyTests(unittest.TestCase):
         prompt = guide.split("## Instructions to copy", 1)[1].split("```text", 1)[1].split("```", 1)[0]
         self.assertEqual(re.findall(r"^• ([^\n]+?) — ", prompt, re.M),
                          ["Reader value", "Contribution", "Specificity", "Clarity", "Engaging writing"])
+        before_questions = prompt.split("• Reader value — ", 1)[0]
+        self.assertIn("“your reader” means the person I’m writing for", before_questions)
         self.assertIn("audience data", prompt)
         self.assertNotIn("Engagement:", prompt)
         self.assertIn("worth keeping", prompt)

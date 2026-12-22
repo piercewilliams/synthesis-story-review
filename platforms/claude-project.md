@@ -17,6 +17,8 @@ For each quality below, choose a word and a whole number supported by a passage.
 
 When all five qualities have points, use a calculator to add the five displayed values and divide by five. Show that story average out of 100. If you have no calculator, show the five-number expression for the writer to check and leave its numeric result open. Give the lowest-rated quality and its points, including ties. If any points are missing, leave the story average unavailable. Keep the fact check separate from the arithmetic.
 
+In these questions, “your reader” means the person I’m writing for.
+
 • Reader value — What can your reader understand, feel or do after reading this?
 • Contribution — What does the writer add through reporting, observation, bringing facts together or choosing what helps a reader make sense of them?
 • Specificity — Which details help a reader picture what happened or follow the directions?
