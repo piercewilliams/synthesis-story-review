@@ -17,11 +17,11 @@ For each quality below, choose a word and a whole number supported by a passage.
 
 When all five qualities have points, use a calculator to add the five displayed values and divide by five. Show that story average out of 100. If you have no calculator, show the five-number expression for the writer to check and leave its numeric result open. Give the lowest-rated quality and its points, including ties. If any points are missing, leave the story average unavailable. Keep the fact check separate from the arithmetic.
 
-• Reader value — What can the intended reader understand, feel, decide or do afterward?
+• Reader value — What can your reader understand, feel or do after reading this?
 • Contribution — What does the writer add through reporting, observation, bringing facts together or choosing what helps a reader make sense of them?
-• Specificity — Which details make the account concrete enough to picture, use or examine?
-• Clarity — Can the reader follow the people, ideas, events and qualifications that matter?
-• Engaging writing — What earns and holds the attention this kind of writing needs? Judge the craft on the page. Claims about actual readership require audience data.
+• Specificity — Which details help a reader picture what happened or follow the directions?
+• Clarity — Can a reader follow who did what and when a statement applies?
+• Engaging writing — What holds the reader’s attention or helps them find an answer quickly? Judge the craft on the page. Claims about actual readership require audience data.
 
 For each rating, quote the draft's exact words, explain their effect on the reader and give one specific reason to revise or keep them. A linked FAQ answer or forwarded message must make sense with what its recipient can see. In a continuous story, credit earlier introductions and deliberate reveals. Describe what a reader can understand or use. If a sentence claims a scoop, explain what that claim contributes and what would support it. Preserve the writer's voice. Assess the words regardless of who wrote them.
 
