@@ -914,6 +914,148 @@ test("a reporter asks about the lead from the first editor screen and can inspec
   assert.ok(!Object.hasOwn(requests[2],"question"));
 });
 
+test("a quotation is compared word by word with the reporting, below the five ratings", async t => {
+  const {browser,url} = await openSite(t);
+  const page = await browser.newPage({viewport:{width:1440,height:900}});
+  const {draft,source} = libraryTrial.input;
+  const requests = [];
+  await page.route("**/api/review", route => {
+    if (route.request().method() !== "POST") return route.continue();
+    requests.push(route.request().postDataJSON());
+    return route.fulfill({json:{text:JSON.stringify(libraryTrial.reply),reviewer:{provider:"test",model:"library"}}});
+  });
+  await page.goto(url);
+  await page.getByRole("textbox",{name:"Your draft",exact:true})
+    .fill(draft + "\n\nThe assistant said, “We stay open until eight, and nobody minds.” She added, “Bring a card.”");
+  await page.getByLabel("Name of the record",{exact:true}).fill("Gate log");
+  await page.getByLabel("Passage from the record",{exact:true})
+    .fill(source.text.split(/\n\s*\n/u)[0] + "\n\n“We stay open until eight, and most Thursdays nobody minds,” the librarian said.");
+  await page.getByRole("button",{name:"Review my draft",exact:true}).click();
+  const note = page.getByRole("region",{name:"Quotation wording"});
+  await note.waitFor();
+  assert.equal(requests.length,1);
+  assert.equal(await page.locator(".component-scores button").count(),5);
+  assert.equal(await note.locator("p").first().textContent(),
+    "Checked 2 quotations in your draft against your attached reporting, word by word. Of these, 1 differs from its closest passage and 1 was not found in the attached records.");
+  // Below the five ratings and above the feedback form: 2 means the other node comes first, 4 that it comes after.
+  assert.deepEqual(await note.evaluate(node => [".component-scores","#editor-feedback"]
+    .map(other => node.compareDocumentPosition(document.querySelector(other)) & 6)),[2,4]);
+  const [differs,missing] = await note.getByRole("listitem").all();
+  assert.equal(await differs.locator("strong").first().textContent(),"Wording differs from “Gate log”");
+  assert.deepEqual(await differs.locator("h4").allTextContents(),["Your draft","Gate log"]);
+  assert.deepEqual(await differs.locator("mark").allTextContents(),["most","Thursdays"]);
+  assert.deepEqual(await differs.locator("blockquote strong").allTextContents(),["We stay open until eight, and nobody minds.",
+    "We stay open until eight, and most Thursdays nobody minds"]);
+  // Each side keeps the words around the quotation, where the speaker is named.
+  assert.deepEqual(await differs.locator("blockquote").allTextContents(),[
+    "The assistant said, “We stay open until eight, and nobody minds.” She added, “Bring a card.”",
+    "“We stay open until eight, and most Thursdays nobody minds,” the librarian said."]);
+  assert.equal(await differs.getByText("In the record only: most Thursdays.").count(),1);
+  assert.equal(await missing.locator("strong").first().textContent(),"Not found in the attached records");
+  assert.deepEqual(await missing.locator("blockquote strong").allTextContents(),["Bring a card."]);
+});
+
+test("the quotation note says when several passages fit and when a quotation was never closed", async t => {
+  const {browser,url} = await openSite(t);
+  const page = await browser.newPage({viewport:{width:1440,height:900}});
+  const {draft,source} = libraryTrial.input;
+  const speech = Array.from({length:45},(_,at) => "lantern" + (at + 1));
+  await page.route("**/api/review", route => route.request().method() !== "POST" ? route.continue()
+    : route.fulfill({json:{text:JSON.stringify(libraryTrial.reply),reviewer:{provider:"test",model:"library"}}}));
+  await page.goto(url);
+  await page.getByRole("textbox",{name:"Your draft",exact:true})
+    .fill(draft + "\n\nThe manager said, “We stay open until eight, and nobody minds.”\n\nThe mayor said, “" + speech.join(" ") +
+      ".”\n\nThe clerk said, “Bring a card and a pencil to the desk.");
+  await page.getByLabel("Name of the record",{exact:true}).fill("Gate log");
+  await page.getByLabel("Passage from the record",{exact:true}).fill(source.text.split(/\n\s*\n/u)[0] +
+    "\n\nMANAGER: We stay open until eight, and nobody minds.\nLIBRARIAN: We stay open until eight, and nobody minds.\nCLERK: Bring a card and a pencil to the desk.");
+  await page.getByRole("button",{name:"Review my draft",exact:true}).click();
+  const note = page.getByRole("region",{name:"Quotation wording"});
+  await note.waitFor();
+  assert.equal(await note.locator("p").first().textContent(),
+    "Checked 3 quotations in your draft against your attached reporting, word by word. Of these, 2 use the same words as a passage in a record and 1 was not found in the attached records.");
+  const [repeated,long,unclosed] = await note.getByRole("listitem").all();
+  // A long quotation with no passage beside it shows its first 40 words, then an ellipsis.
+  assert.deepEqual(await long.locator("blockquote").allTextContents(),["The mayor said, “" + speech.slice(0,40).join(" ") + " …"]);
+  assert.deepEqual(await long.locator("blockquote strong").allTextContents(),[speech.slice(0,40).join(" ")]);
+  assert.equal(await repeated.getByText("2 passages in your records are equally close to this quotation. The first is shown. Find the others in your records and check who was speaking each time.").count(),1);
+  assert.equal(await repeated.getByText("closing mark is missing").count(),0);
+  assert.equal(await unclosed.getByText("This quotation’s closing mark is missing, so it was read to the end of the line.").count(),1);
+  assert.equal(await unclosed.getByText("equally close").count(),0);
+});
+
+test("a quotation close to two passages that differ shows both, numbered", async t => {
+  const {browser,url} = await openSite(t);
+  const page = await browser.newPage({viewport:{width:1440,height:900}});
+  const {draft,source} = libraryTrial.input;
+  await page.route("**/api/review", route => route.request().method() !== "POST" ? route.continue()
+    : route.fulfill({json:{text:JSON.stringify(libraryTrial.reply),reviewer:{provider:"test",model:"library"}}}));
+  await page.goto(url);
+  await page.getByRole("textbox",{name:"Your draft",exact:true}).fill(draft + "\n\nThe treasurer said, “The fee is fair.”");
+  await page.getByLabel("Name of the record",{exact:true}).fill("Gate log");
+  await page.getByLabel("Passage from the record",{exact:true})
+    .fill(source.text.split(/\n\s*\n/u)[0] + "\n\nTREASURER: The fee is not fair.\nMAYOR: The fee is hardly fair.");
+  await page.getByRole("button",{name:"Review my draft",exact:true}).click();
+  const note = page.getByRole("region",{name:"Quotation wording"});
+  await note.waitFor();
+  assert.equal(await note.locator("p").first().textContent(),
+    "Checked 1 quotation in your draft against your attached reporting, word by word. It is close to more than one passage.");
+  const [close] = await note.getByRole("listitem").all();
+  assert.equal(await close.locator("strong").first().textContent(),"Close to more than one passage");
+  assert.deepEqual(await close.locator("h4").allTextContents(),["Your draft","Passage 1, in “Gate log”","Passage 2, in “Gate log”"]);
+  assert.deepEqual(await close.locator("mark").allTextContents(),["not","hardly"]);
+  assert.equal(await close.getByText("These passages are equally close to the quotation but differ from each other. Check which one you quoted.").count(),1);
+  assert.equal(await close.getByText("Passage 1. In the record only: not.").count(),1);
+  assert.equal(await close.getByText("Passage 2. In the record only: hardly.").count(),1);
+});
+
+test("a failure inside the quotation note leaves the finished review in place", async t => {
+  const {browser,url} = await openSite(t);
+  const page = await browser.newPage({viewport:{width:1440,height:900}});
+  const {draft,source} = libraryTrial.input;
+  await page.route("**/api/review", route => route.request().method() !== "POST" ? route.continue()
+    : route.fulfill({json:{text:JSON.stringify(libraryTrial.reply),reviewer:{provider:"test",model:"library"}}}));
+  await page.route(/quotation-wording-view\.mjs/u, route => route.fulfill({contentType:"text/javascript",
+    body:"export function quotationWordingPanel() { throw new Error(\"The note failed.\"); }"}));
+  await page.goto(url);
+  await page.getByRole("textbox",{name:"Your draft",exact:true}).fill(draft + "\n\nThe assistant said, “We stay open until eight, and nobody minds.”");
+  await page.getByLabel("Name of the record",{exact:true}).fill("Gate log");
+  await page.getByLabel("Passage from the record",{exact:true}).fill(source.text);
+  await page.getByRole("button",{name:"Review my draft",exact:true}).click();
+  await page.locator(".component-scores button").first().waitFor();
+  await page.getByRole("button",{name:"Review my draft",exact:true}).and(page.locator(":enabled")).waitFor();
+  assert.equal(await page.locator(".component-scores button").count(),5);
+  assert.equal(await page.getByRole("region",{name:"Quotation wording"}).count(),0);
+  assert.equal(await page.getByText("Your review couldn’t finish").count(),0);
+  assert.equal(await page.locator("#editor-feedback").count(),1);
+});
+
+test("fiction, and a draft with no record attached, get no quotation note", async t => {
+  const {browser,url} = await openSite(t);
+  const {draft,source} = libraryTrial.input;
+  const quoted = draft + "\n\nThe assistant said, “We stay open until eight, and nobody minds.”";
+  for (const fiction of [true,false]) {
+    const page = await browser.newPage({viewport:{width:1440,height:900}});
+    await page.route("**/api/review", route => route.request().method() !== "POST" ? route.continue()
+      : route.fulfill({json:{text:JSON.stringify(libraryTrial.reply),reviewer:{provider:"test",model:"library"}}}));
+    await page.goto(url);
+    await page.getByRole("textbox",{name:"Your draft",exact:true}).fill(quoted);
+    if (fiction) {
+      await page.locator("#article-genre").selectOption("Fiction or satire");
+      await page.getByLabel("Name of the record",{exact:true}).fill("Gate log");
+      await page.getByLabel("Passage from the record",{exact:true}).fill(source.text);
+    }
+    await page.getByRole("button",{name:"Review my draft",exact:true}).click();
+    await page.locator(".component-scores button").first().waitFor();
+    await page.getByRole("button",{name:"Review my draft",exact:true}).and(page.locator(":enabled")).waitFor();
+    assert.equal(await page.getByRole("region",{name:"Quotation wording"}).count(),0,fiction ? "fiction" : "no record");
+    // Nothing is put where the note would go: no stray text sits loose in the result.
+    assert.equal(await page.locator("#result").evaluate(node => [...node.childNodes]
+      .filter(child => child.nodeType === 3 && child.textContent.trim()).length),0,fiction ? "fiction" : "no record");
+    await page.close();
+  }
+});
+
 test("a reporter can file the full library story after two edits, a Keep and an independent Undo", async t => {
   const phone = process.env.STORY_REVIEW_TEST_BROWSER === "webkit";
   const {browser, url} = await openSite(t, {}, phone ? webkit : chromium);

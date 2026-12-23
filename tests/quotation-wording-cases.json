@@ -1,0 +1,222 @@
+{
+  "version": 1,
+  "purpose": "Fictional acceptance examples for a word-level comparison. The pool wording comes from Pierce Williams’s fictional pool test. All names in the examples are fictional.",
+  "instructions": [
+    "Compare the marked passages in draft order. Expected results describe wording only. An empty list means the draft has no marked quotations.",
+    "Words may match even if the speaker or context is wrong. A missing record or a tie proves nothing about accuracy.",
+    "Leave the draft, reporting and ratings untouched. No model calls."
+  ],
+  "cases": [
+    {
+      "id": "pool-qualifier",
+      "draft": "“We test the water every two hours, and nobody notices.”",
+      "records": {
+        "log": "“We test the water every two hours, and most days nobody notices,” the manager said."
+      },
+      "expected": [
+        {
+          "result": "compare wording",
+          "record": "log",
+          "changes": [
+            {
+              "source": [
+                "most",
+                "days"
+              ],
+              "draft": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "closing-punctuation",
+      "draft": "“We test the water every two hours, and most days nobody notices.”",
+      "records": {
+        "log": "“We test the water every two hours, and most days nobody notices,” the manager said."
+      },
+      "expected": [
+        {
+          "result": "same words",
+          "record": "log"
+        }
+      ]
+    },
+    {
+      "id": "negation",
+      "draft": "“The footbridge will open on Friday at noon.”",
+      "records": {
+        "log": "“The footbridge will not open on Friday at noon.”"
+      },
+      "expected": [
+        {
+          "result": "compare wording",
+          "record": "log",
+          "changes": [
+            {
+              "source": [
+                "not"
+              ],
+              "draft": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "number",
+      "draft": "The manager said, “We test the water every two hours.”",
+      "records": {
+        "log": "“We test the water every three hours.”"
+      },
+      "expected": [
+        {
+          "result": "compare wording",
+          "record": "log",
+          "changes": [
+            {
+              "source": [
+                "three"
+              ],
+              "draft": [
+                "two"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "added-word",
+      "draft": "“We test the water every two hours daily.”",
+      "records": {
+        "log": "“We test the water every two hours,” said the manager."
+      },
+      "expected": [
+        {
+          "result": "compare wording",
+          "record": "log",
+          "changes": [
+            {
+              "source": [],
+              "draft": [
+                "daily"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "two-records",
+      "draft": "The manager said, “We test the water every two hours.”",
+      "records": {
+        "log": "“We test the water every three hours.”",
+        "interview": "\"We test the water every two hours.\""
+      },
+      "expected": [
+        {
+          "result": "same words",
+          "record": "interview"
+        }
+      ]
+    },
+    {
+      "id": "equally-close",
+      "draft": "The manager said, “We test the water every two hours.”",
+      "records": {
+        "log": "“We test the water every three hours.”",
+        "interview": "“We test the water every four hours.”"
+      },
+      "expected": [
+        {
+          "result": "ambiguous"
+        }
+      ]
+    },
+    {
+      "id": "no-source",
+      "draft": "The manager said, “We test the water every two hours.”",
+      "records": {},
+      "expected": [
+        {
+          "result": "no comparison"
+        }
+      ]
+    },
+    {
+      "id": "incomplete-record",
+      "draft": "The manager said, “We test the water every two hours.”",
+      "records": {
+        "log": "“Lifeguard training starts next Monday.”"
+      },
+      "expected": [
+        {
+          "result": "not located"
+        }
+      ]
+    },
+    {
+      "id": "outside-quotation",
+      "draft": "Lee will sign up if the hours change. “I work every Saturday.”",
+      "records": {
+        "log": "Lee would sign up if the hours change. “I work every Saturday.”"
+      },
+      "expected": [
+        {
+          "result": "same words",
+          "record": "log"
+        }
+      ]
+    },
+    {
+      "id": "two-quotes",
+      "draft": "“We open at ten.” Then she said, “We test the water every hour.”",
+      "records": {
+        "log": "“We open at ten.”\n“We test the water every two hours.”"
+      },
+      "expected": [
+        {
+          "result": "same words",
+          "record": "log"
+        },
+        {
+          "result": "compare wording",
+          "record": "log",
+          "changes": [
+            {
+              "source": [
+                "two",
+                "hours"
+              ],
+              "draft": [
+                "hour"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "speaker-control",
+      "draft": "Mara said, “Every bus stops here before noon.”",
+      "records": {
+        "log": "Ivo said, “Every bus stops here before noon.”"
+      },
+      "expected": [
+        {
+          "result": "same words",
+          "record": "log"
+        }
+      ]
+    },
+    {
+      "id": "no-quotation",
+      "draft": "The bridge opens at 11 a.m.",
+      "records": {
+        "log": "“The bridge opens at noon.”"
+      },
+      "expected": []
+    }
+  ]
+}

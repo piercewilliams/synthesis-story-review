@@ -5,6 +5,7 @@ import { changedReviewConditions } from "./article-edits.mjs";
 import { setupArticleIntake, isArticleLink } from "./draft-intake.mjs";
 import { setupReportingIntake } from "./reporting-intake.mjs";
 import { reportingRecords } from "./reporting-sources.mjs";
+import { quotationWordingPanel } from "./quotation-wording-view.mjs";
 import { installPageCapture } from "./page-capture.mjs";
 import { receiveComparisonDraft, sendToComparison } from "./compare-transfer.mjs";
 import "./providers.js";
@@ -942,6 +943,14 @@ async function runAnalysis(kind) {
       giveFeedback: feedback?.open,
       reviewAgain: () => runAnalysis("writing"),
     });
+    let wording = null;
+    // The note is extra. If it fails, the finished review still stands.
+    try {
+      wording = review.genre === "Fiction or satire" ? null : quotationWordingPanel(input.draft, reportingRecords(input));
+    } catch (error) {
+      console.error(error);
+    }
+    if (wording) el.result.append(wording);
     if (feedback) el.result.append(feedback.panel, feedback.dialog);
     const compare = $("compare-reviewed");
     if (privateCopy) {
