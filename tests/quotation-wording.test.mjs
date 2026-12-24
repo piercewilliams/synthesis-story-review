@@ -365,7 +365,10 @@ test("a draft full of figures in straight marks is read quickly", () => {
   const [found, ms] = timed(() => markedQuotations("\"1\" ".repeat(120_000)));
   assert.equal(found.length, 120_000);
   assert.equal(found.at(-1).quote, "1");
-  assert.ok(ms < 2000, ms + " ms");
+  // Each mark takes a fixed amount of work. Rescanning the rest of the draft
+  // at every mark takes tens of seconds even on a fast laptop and fails this
+  // bound, which leaves a slow shared runner plenty of room.
+  assert.ok(ms < 10_000, ms + " ms");
 });
 
 test("a remark read past a line break or a pause shows the record's own words", () => {
@@ -400,7 +403,10 @@ test("many short quotations against many short records finish quickly", () => {
   const [found, ms] = timed(() => quotationWording("“a x” ".repeat(7457), many));
   assert.equal(found.length, 7457);
   assert.ok(found.slice(0, 500).every(item => item.result === "not located"));
-  assert.ok(ms < 1000, ms + " ms");
+  // The quotation limit is what keeps this small; the time bound only catches
+  // runaway growth, so a slow shared runner still passes.
+  assert.ok(found.slice(500).every(item => item.result === "not compared"));
+  assert.ok(ms < 10_000, ms + " ms");
 });
 
 test("past the quotation limit a quotation is listed but not compared", () => {
@@ -414,10 +420,15 @@ test("past the quotation limit a quotation is listed but not compared", () => {
 });
 
 test("a long draft of short quotations finishes quickly", () => {
-  const [found, ms] = timed(() => read("“a b” ".repeat(80_000), "a b c"));
-  assert.equal(found.length, 80_000);
+  const [found, ms] = timed(() => read("“a b” ".repeat(160_000), "a b c"));
+  assert.equal(found.length, 160_000);
   assert.equal(found[0].result, "same words");
-  assert.ok(ms < 2000, ms + " ms");
+  assert.equal(found.at(-1).result, "not compared");
+  // The draft is one line. Each quotation reads only a few words of it each
+  // way, so the work grows with the number of quotations. Reading the whole
+  // line for each one takes tens of seconds even on a fast laptop and fails
+  // this bound, which leaves a slow shared runner plenty of room.
+  assert.ok(ms < 15_000, ms + " ms");
 });
 
 test("one comparison table serves every quotation without carrying old values over", () => {
@@ -545,7 +556,7 @@ test("a « that only ends a word opens no quotation", () => {
 
 test("a sign touching a figure just outside the passage is compared", () => {
   for (const [draft, record, sign, after] of [
-    ["“Sales rose 40,” Smith said.", "Sales rose 40% in the third quarter.", "%", "in the third quarter"],
+    ["“Sales rose 40,” the manager said.", "Sales rose 40% in the third quarter.", "%", "in the third quarter"],
     ["She said “5 million was wasted.”", "$5 million was wasted on the bridge.", "$", "on the bridge"],
     ["“It hit 5,” he said.", "It hit 5° overnight.", "°", "overnight"],
   ]) {
@@ -559,7 +570,7 @@ test("a sign touching a figure just outside the passage is compared", () => {
     assert.ok(span.start >= found.passage.start && span.end <= found.passage.end, draft);
   }
   // With the sign in the draft, or a word rather than a sign beside the figure, the words are the same.
-  assert.equal(read("“Sales rose 40%,” Smith said.", "Sales rose 40% in the third quarter.")[0].result, "same words");
+  assert.equal(read("“Sales rose 40%,” the manager said.", "Sales rose 40% in the third quarter.")[0].result, "same words");
   const [about] = read("She said “5 million was wasted.”", "about 5 million was wasted on the bridge.");
   assert.equal(about.result, "same words");
   assert.deepEqual(about.beyond, {before:{text:"about"}, after:{text:"on the bridge"}});
@@ -576,6 +587,9 @@ test("a straight mark inside a Hebrew acronym neither opens nor closes a quotati
   assert.equal(found[0].quote, "צה\"ל לא יגיע מחר לעיר");
   assert.equal(found[0].result, "compare wording");
   assert.deepEqual(wording(found[0]).changes, [{source:[], draft:["לא"]}]);
+  // The acronym is one word, so a different one is listed whole.
+  assert.deepEqual(wording(read("הוא אמר: \"צה\"ל יגיע מחר לעיר\"", "צה\"ר יגיע מחר לעיר")[0]).changes,
+    [{source:["צה\"ר"], draft:["צה\"ל"]}]);
   // A gershayim joins the letters too, and either mark gives the same word.
   assert.equal(read("הוא אמר: \"צה\u05F4ל יגיע מחר\"", "צה\"ל יגיע מחר")[0].result, "same words");
   // Straight marks around Hebrew words, and one after a one-letter prefix, still mark a quotation.

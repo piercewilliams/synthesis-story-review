@@ -70,6 +70,12 @@ Use the [reader-context cases](reader-context-cases.json) through the article ed
 
 A source may establish an underlying fact while the writer still needs to introduce it. The fact check and the editorial note should be independently inspectable. A finding about missing reader context does not identify who wrote the text.
 
+## A quotation that drops a figure’s sign
+
+Attach a record that says “Sales rose 40% in the third quarter.” Quote it in a nonfiction draft as “Sales rose 40,” followed by the speaker’s tag. Under **Quotation wording** the note should say the wording differs and list “%” as in the record only. Repeat with the draft quoting “Sales rose 40%,”. The note should report the same words and list “in the third quarter” as the record’s words after the passage.
+
+Then attach “Do not, under any condition, open the bridge at noon.” and quote “open the bridge at noon.” The note reports the same words and lists nothing before the passage, because it stops reading at a comma. Record whether the writer would have caught the missing “Do not” without the note. Matching words cannot settle what the speaker meant.
+
 ## Running the cases with an editor
 
 Start at the regular website entry with only the link. For each result, locate the exact words, read the reason and evidence, and record what the writer would change, correct or keep. Check that a serious factual conflict stays visible even when the review praises the writing. Read the same results on a phone and with a screen reader. Any chart must have equivalent labeled values, reasons and an explicit way to show an inapplicable dimension.
