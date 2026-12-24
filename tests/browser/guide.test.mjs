@@ -965,22 +965,26 @@ test("the quotation note says when several passages fit and when a quotation was
   await page.goto(url);
   await page.getByRole("textbox",{name:"Your draft",exact:true})
     .fill(draft + "\n\nThe manager said, “We stay open until eight, and nobody minds.”\n\nThe mayor said, “" + speech.join(" ") +
-      ".”\n\nThe clerk said, “Bring a card and a pencil to the desk.");
+      ".”\n\nThe warden said, “Open the footbridge on Friday at noon.”\n\nThe clerk said, “Bring a card and a pencil to the desk.");
   await page.getByLabel("Name of the record",{exact:true}).fill("Gate log");
   await page.getByLabel("Passage from the record",{exact:true}).fill(source.text.split(/\n\s*\n/u)[0] +
-    "\n\nMANAGER: We stay open until eight, and nobody minds.\nLIBRARIAN: We stay open until eight, and nobody minds.\nCLERK: Bring a card and a pencil to the desk.");
+    "\n\nMANAGER: We stay open until eight, and nobody minds.\nLIBRARIAN: We stay open until eight, and nobody minds.\nWARDEN: Do not open the footbridge on Friday at noon if the river is high.\nCLERK: Bring a card and a pencil to the desk.");
   await page.getByRole("button",{name:"Review my draft",exact:true}).click();
   const note = page.getByRole("region",{name:"Quotation wording"});
   await note.waitFor();
   assert.equal(await note.locator("p").first().textContent(),
-    "Checked 3 quotations in your draft against your attached reporting, word by word. Of these, 2 use the same words as a passage in a record and 1 was not found in the attached records.");
-  const [repeated,long,unclosed] = await note.getByRole("listitem").all();
+    "Checked 4 quotations in your draft against your attached reporting, word by word. Of these, 3 use the same words as a passage in a record and 1 was not found in the attached records.");
+  const [repeated,long,partial,unclosed] = await note.getByRole("listitem").all();
   // A long quotation with no passage beside it shows its first 40 words, then an ellipsis.
   assert.deepEqual(await long.locator("blockquote").allTextContents(),["The mayor said, “" + speech.slice(0,40).join(" ") + " …"]);
   assert.deepEqual(await long.locator("blockquote strong").allTextContents(),[speech.slice(0,40).join(" ")]);
   assert.equal(await repeated.getByText("2 passages in your records are equally close to this quotation. The first is shown. Find the others in your records and check who was speaking each time.").count(),1);
-  assert.equal(await repeated.getByText("closing mark is missing").count(),0);
-  assert.equal(await unclosed.getByText("This quotation’s closing mark is missing, so it was read to the end of the line.").count(),1);
+  assert.equal(await repeated.getByText("No closing mark").count(),0);
+  assert.equal(await unclosed.getByText("No closing mark was found for this quotation, so it was read to the end of the line. A quotation that carries on into a new paragraph is written that way on purpose.").count(),1);
+  // The same words, with a "Do not" before them and a condition after them in the record.
+  assert.equal(await partial.locator("strong").first().textContent(),"Same words in “Gate log”");
+  assert.equal(await partial.getByText("The record’s sentence has more words than this passage: before it, “Do not” and after it, “if the river is high”. Check that the quotation still means what was said.").count(),1);
+  assert.equal(await note.getByText("The record’s sentence has more words").count(),1);
   assert.equal(await unclosed.getByText("equally close").count(),0);
 });
 
@@ -1007,6 +1011,30 @@ test("a quotation close to two passages that differ shows both, numbered", async
   assert.equal(await close.getByText("These passages are equally close to the quotation but differ from each other. Check which one you quoted.").count(),1);
   assert.equal(await close.getByText("Passage 1. In the record only: not.").count(),1);
   assert.equal(await close.getByText("Passage 2. In the record only: hardly.").count(),1);
+});
+
+test("markup typed into a draft or a record is shown as text in the quotation note", async t => {
+  const {browser,url} = await openSite(t);
+  const page = await browser.newPage({viewport:{width:1440,height:900}});
+  const {draft} = libraryTrial.input;
+  // Markup before the quotation, inside it before and after the differing word, and after it.
+  const image = "<img src=x onerror=window.__noteRan=1>";
+  await page.route("**/api/review", route => route.request().method() !== "POST" ? route.continue()
+    : route.fulfill({json:{text:JSON.stringify(libraryTrial.reply),reviewer:{provider:"test",model:"library"}}}));
+  await page.goto(url);
+  await page.getByRole("textbox",{name:"Your draft",exact:true}).fill(draft
+    + "\n\nThe <i>assistant</i> said, “We stay <b>open</b> until eight, and nobody minds " + image + " here.” <u>End</u> of it.");
+  await page.getByLabel("Name of the record",{exact:true}).fill("Gate <b>log</b>" + image);
+  await page.getByLabel("Passage from the record",{exact:true}).fill(
+    "<i>ASSISTANT</i> " + image + " We stay <b>open</b> until eight, and somebody minds " + image + " here. <u>End</u> of it.");
+  await page.getByRole("button",{name:"Review my draft",exact:true}).click();
+  const note = page.getByRole("region",{name:"Quotation wording"});
+  await note.waitFor();
+  assert.equal(await note.locator("img, b, i, u").count(),0);
+  assert.equal(await page.evaluate(() => window.__noteRan),undefined);
+  const shown = await note.textContent();
+  for (const typed of ["The <i>assistant</i> said", "stay <b>open</b> until", "minds " + image + " here", "<u>End</u> of it",
+    "<i>ASSISTANT</i> " + image + " We", "Gate <b>log</b>" + image]) assert.ok(shown.includes(typed), typed);
 });
 
 test("a failure inside the quotation note leaves the finished review in place", async t => {

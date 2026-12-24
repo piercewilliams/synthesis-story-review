@@ -201,7 +201,19 @@ test("a stock phrase in a long record shows a few passages and counts the rest",
   assert.equal(found.result, "ambiguous");
   assert.equal(found.candidates.length, 3);
   assert.equal(found.more, true);
-  assert.ok(found.places >= 50);
+  assert.equal(found.places, 50);
+});
+
+test("the draft's own words are shown up to 12 on each side of a quotation", () => {
+  const filler = "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen";
+  const [found] = read("Start " + filler + " “The pool is safe.” " + filler + " end", "MANAGER: The pool is safe.");
+  assert.equal(found.draftContext.text,
+    "five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen “The pool is safe.” one two three four five six seven eight nine ten eleven twelve");
+  assert.deepEqual(found.draftContext.clipped, {start:true, end:true});
+});
+
+test("a straight mark right after a figure is an inch mark, not the start of a quotation", () => {
+  assert.deepEqual(markedQuotations("Get the 6\"x9\" one. He said \"yes\" then.").map(found => found.quote), ["yes"]);
 });
 
 test("a record pasted as one line is clipped to a bounded context around the passage", () => {
@@ -477,6 +489,7 @@ test("each kind of finding carries its own fields", () => {
   const keys = found => Object.keys(found).sort().join(" ");
   const bare = "draftContext end quote result start";
   const placed = "changes context draftContext end passage quote record recordAt result start";
+  assert.equal(keys(read("“The pool is safe.”", "We think the pool is safe.")[0]), "beyond " + placed);
   assert.equal(keys(read("“The pool is safe.”", "The pool is safe.")[0]), placed);
   assert.equal(keys(read("“The pool is safe today.”", "The pool is safe.")[0]), placed);
   const [ambiguous] = read("“The fee is fair.”", "The fee is not fair. The fee is hardly fair.");
@@ -485,4 +498,47 @@ test("each kind of finding carries its own fields", () => {
   assert.equal(keys(read("“The pool is safe.”", "Nothing here matches at all.")[0]), bare);
   assert.equal(keys(read("“" + words(3999) + "”", words(5000))[0]), bare);
   assert.equal(keys(quotationWording("“The pool is safe.”")[0]), bare);
+});
+
+test("words in the record's clause outside a matching passage are reported beside it", () => {
+  const beyond = (draft, text) => read(draft, text).map(found => [found.result, found.beyond]);
+  assert.deepEqual(beyond("He said, “Open the footbridge on Friday at noon.”", "MAYOR: Do not open the footbridge on Friday at noon."),
+    [["same words", {before:{text:"Do not"}}]]);
+  assert.deepEqual(beyond("“The water is safe,” she said.", "I don't think the water is safe."),
+    [["same words", {before:{text:"I don't think"}}]]);
+  assert.deepEqual(beyond("“Open the footbridge at noon.”", "Open the footbridge at noon if the inspection fails."),
+    [["same words", {after:{text:"if the inspection fails"}}]]);
+  assert.deepEqual(beyond("“Open the bridge at noon.”", "Do not open the footbridge at noon unless it rains."),
+    [["compare wording", {before:{text:"Do not"}, after:{text:"unless it rains"}}]]);
+  // At most 12 words each way, and `more` says the clause goes on.
+  const letters = "a b c d e f g h i j k l m n";
+  assert.deepEqual(beyond("“The water is safe.”", letters + " the water is safe " + letters),
+    [["same words", {before:{text:"c d e f g h i j k l m n", more:true}, after:{text:"a b c d e f g h i j k l", more:true}}]]);
+  assert.deepEqual(beyond("“The water is safe.”", "a b c d e f g h i j k l the water is safe a b c d e f g h i j k l"),
+    [["same words", {before:{text:"a b c d e f g h i j k l"}, after:{text:"a b c d e f g h i j k l"}}]]);
+});
+
+test("a passage that fills its clause in the record carries no words from outside it", () => {
+  const bounded = ["The water is safe.", "“The water is safe,” she said on Monday.", "The water is safe, she said on Monday.",
+    "MAYOR: The water is safe; we tested it.", "She paused. The water is safe! Nobody argued.", "Well, the water is safe, I think."];
+  for (const text of bounded) assert.equal("beyond" in read("“The water is safe.”", text)[0], false, text);
+  // None of the acceptance examples has such words, so their findings are unchanged.
+  for (const example of cases) {
+    for (const found of quotationWording(example.draft, records(example.records))) assert.equal("beyond" in found, false, example.id);
+  }
+});
+
+test("a plus sign after a letter or a figure is a word, and a hyphen there still only separates", () => {
+  const result = (draft, text) => read(draft, text).map(found => [found.result, found.changes.map(({source,draft}) => [source,draft])]);
+  assert.deepEqual(result("“It is UTC+2 there.”", "It is UTC+2 there."), [["same words", []]]);
+  assert.deepEqual(result("“It is UTC+2 there.”", "It is UTC-2 there."), [["compare wording", [[[], ["+"]]]]]);
+  assert.deepEqual(result("“We add 2+2 daily.”", "We add 2 + 2 daily."), [["same words", []]]);
+  assert.deepEqual(result("“We add 2+2 daily.”", "We add 2-2 daily."), [["compare wording", [[[], ["+"]]]]]);
+  assert.deepEqual(result("“From 2010-2012 it grew.”", "From 2010\u20132012 it grew."), [["same words", []]]);
+  assert.deepEqual(result("“It rose +5 points.”", "It rose 5 points."), [["compare wording", [[["5"], ["+5"]]]]]);
+});
+
+test("a « that only ends a word opens no quotation", () => {
+  assert.deepEqual(marks("»Wir bleiben offen«, sagte sie. »Gut so.«"), []);
+  assert.deepEqual(marks("Il a dit «nous restons» hier. « Oui », dit-elle."), [["nous restons", false], ["Oui", false]]);
 });

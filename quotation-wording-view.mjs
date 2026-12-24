@@ -94,10 +94,17 @@ function finding(found, draft, records) {
     item.append(el("strong", "Not found in the attached records"), columns,
       el("p", "No passage in the attached records shares enough of these words to compare. The quotation may come from a record you didn’t attach, or its wording may differ too much to line up. That alone doesn’t mean the quotation is wrong."));
   }
+  // Words in the record's sentence that the passage leaves out can turn the meaning round.
+  if (found.beyond) {
+    const side = (part, lead) => part ? [lead + " “" + (part.more && lead === "before it," ? "… " : "") + part.text + (part.more && lead === "after it," ? " …" : "") + "”"] : [];
+    item.append(el("p", "The record’s sentence has more words than this passage: " +
+      [...side(found.beyond.before, "before it,"), ...side(found.beyond.after, "after it,")].join(" and ") +
+      ". Check that the quotation still means what was said."));
+  }
   const shown = found.candidates?.length ?? 1;
   if (found.places > shown) item.append(el("p", (found.more ? "At least " : "") + found.places + " passages in your records are equally close to this quotation. " +
     (shown === 1 ? "The first is shown." : "The first " + shown + " that differ are shown.") + " Find the others in your records and check who was speaking each time."));
-  if (found.open) item.append(el("p", "This quotation’s closing mark is missing, so it was read to the end of the line."));
+  if (found.open) item.append(el("p", "No closing mark was found for this quotation, so it was read to the end of the line. A quotation that carries on into a new paragraph is written that way on purpose."));
   return item;
 }
 

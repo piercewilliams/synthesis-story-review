@@ -22,6 +22,7 @@ const word = new RegExp("(?:" + sign + "(?=\\.?\\p{N}))?(?:\\.(?=\\p{N}))?" + le
   "|(?!\\u2212)[\\p{Sc}\\p{Sm}%\\u2030\\u00B0\\u2103\\u2109\\uFF05\\uFE6A\\u066A]" +
   "|\\p{Regional_Indicator}{1,2}|\\p{Extended_Pictographic}[\\uFE0E\\uFE0F]?", "gu");
 const signed = new RegExp("^" + sign, "u"), afterLetter = new RegExp(letter + "$", "u"), dashes = new RegExp("[" + dash + "]", "gu");
+const plusSign = new RegExp("^[" + plus + "]", "u");
 // Raised and lowered figures keep their meaning: 10² is not 102.
 const raised = /[\u00B2\u00B3\u00B9\u2070-\u209F]/u, unraised = /[^\u00B2\u00B3\u00B9\u2070-\u209F]+/gu;
 // Below this share of lined-up words the nearest passage counts as no match.
@@ -55,7 +56,12 @@ function wordsIn(text, offset = 0) {
   for (const match of text.matchAll(word)) {
     let at = match.index, item = match[0];
     // A sign right after a letter or figure only separates, as in "2010-2012".
-    if (item.length > 1 && signed.test(item) && afterLetter.test(text.slice(Math.max(0, at - 2), at))) at++, item = item.slice(1);
+    // A plus sign there is still a word, so "2+2" reads as "2 + 2" does and
+    // "UTC+2" differs from "UTC-2".
+    if (item.length > 1 && signed.test(item) && afterLetter.test(text.slice(Math.max(0, at - 2), at))) {
+      if (plusSign.test(item)) found.push({text:item[0], key:"+", start:offset + at, end:offset + at + 1});
+      at++, item = item.slice(1);
+    }
     const key = keyOf(item);
     if (key) found.push({text:item, key, start:offset + at, end:offset + at + item.length});
   }
@@ -127,9 +133,10 @@ export function markedQuotations(draft) {
   for (let k = 0; k < count; k++) {
     const i = at[k], mark = draft[i];
     if (!levels.length) {
-      // A straight mark right after a figure, or one that only ends a word, opens nothing.
-      const after = draft[i+1] ?? "";
-      if (!accepts[mark] || mark === "\"" && (isDigit(draft[i-1] ?? "") || i > 0 && /\S/u.test(draft[i-1]) && /^$|[\s\p{P}]/u.test(after))) continue;
+      // A straight mark right after a figure opens nothing. Nor does a straight
+      // mark or a « that only ends a word, as « does in German and Danish.
+      const after = draft[i+1] ?? "", endsWord = i > 0 && /\S/u.test(draft[i-1]) && /^$|[\s\p{P}]/u.test(after);
+      if (!accepts[mark] || mark === "\"" && isDigit(draft[i-1] ?? "") || (mark === "\"" || mark === "\u00AB") && endsWord) continue;
       levels.push(mark), start = i + 1, wraps = -1;
     } else if (mark === "\n") {
       if (k > wraps && (wraps = wrapsTo(k, levels.at(-1))) < 0) finish(i, false);
@@ -254,15 +261,33 @@ function readToEdge(place, quote, source) {
     opening.draft = unpaired(opening.draft, pairs, 0);
     first -= taken;
   }
-  return {...place, changes:changes.filter(change => change.source.length || change.draft.length),
+  return {...place, first, last, changes:changes.filter(change => change.source.length || change.draft.length),
     span:{start:words[first].start, end:words[last].end}};
+}
+
+// The record's words in the same clause just before and just after the
+// passage, up to `edgeWords` each way. A quotation can match word for word
+// and still leave out the "Do not" before it or the "if it rains" after it.
+// A comma or the end of a remark stops the reading, so a speaker's tag set
+// off by a comma is left out.
+function beyond({source, first, last}) {
+  const {words, text} = source;
+  const stops = at => { const gap = text.slice(words[at].end, words[at + 1].start); return gap.includes(",") || remarkEnd(gap); };
+  let from = first, to = last;
+  while (from > 0 && first - from < edgeWords && !stops(from - 1)) from--;
+  while (to + 1 < words.length && to - last < edgeWords && !stops(to)) to++;
+  const side = (low, high, more) => ({text:text.slice(words[low].start, words[high].end), ...(more ? {more:true} : {})});
+  const before = from < first ? {before:side(from, first - 1, first - from === edgeWords && from > 0 && !stops(from - 1))} : {};
+  const after = to > last ? {after:side(last + 1, to, to - last === edgeWords && to + 1 < words.length && !stops(to))} : {};
+  return from < first || to > last ? {beyond:{...before, ...after}} : {};
 }
 
 const signature = place => JSON.stringify(place.changes.map(change =>
   [change.at, change.source.map(item => item.key), change.draft.map(item => item.key)]));
 
 // One finding for each quotation, in draft order:
-// "same words" and "compare wording" name the record and its passage.
+// "same words" and "compare wording" name the record and its passage, and
+// carry `beyond` when the record's clause has words outside the passage.
 // "ambiguous" means the nearest passages disagree with each other.
 // "not located" and "no comparison" say nothing about accuracy.
 // "not compared" means the draft and records were too long to finish, or the
@@ -318,7 +343,7 @@ export function quotationWording(draft, records = []) {
     if (distinct.length > 1) {
       return {...finding, result:"ambiguous", candidates:distinct.slice(0, shownLimit).map(described), ...places};
     }
-    return {...finding, result:lowest ? "compare wording" : "same words", ...described(read[0]), ...places};
+    return {...finding, result:lowest ? "compare wording" : "same words", ...described(read[0]), ...beyond(read[0]), ...places};
   });
 }
 
