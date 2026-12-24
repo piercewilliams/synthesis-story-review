@@ -1,6 +1,7 @@
-// Compares the words inside a draft's double quotation marks with the writer's
-// reporting records. It reads wording only. It cannot tell who spoke, when,
-// or what the surrounding words did to the meaning, and it makes no model call.
+// Compares the words inside a draft's quotation marks (double marks, « » and
+// 「 」) with the writer's reporting records. It reads wording only. It cannot
+// tell who spoke, when, or what the surrounding words did to the meaning, and
+// it makes no model call.
 
 // A mark that opens a quotation, and the marks that may close it. A writer may
 // open with one style of mark and close with the other.
@@ -17,12 +18,30 @@ const markOrBreak = /[\u201C\u201D"\u00AB\u00BB\u201E\u300C\u300D\n]/gu;
 const letter = "[\\p{L}\\p{N}\\p{M}\\u00AD\\u200B]";
 const dash = "\\-\\u2010\\u2011\\u2012\\u2013\\u2212\\uFE63\\uFF0D", plus = "+\\uFE62\\uFF0B";
 const sign = "[" + dash + plus + "]";
-const word = new RegExp("(?:" + sign + "(?=\\.?\\p{N}))?(?:\\.(?=\\p{N}))?" + letter + "+(?:['\\u2019\\u02BC\\u2018.,:]" + letter + "+)*" +
-  "|" + sign + "\\p{Sc}(?=\\.?\\p{N})" +
-  "|(?!\\u2212)[\\p{Sc}\\p{Sm}%\\u2030\\u00B0\\u2103\\u2109\\uFF05\\uFE6A\\u066A]" +
-  "|\\p{Regional_Indicator}{1,2}|\\p{Extended_Pictographic}[\\uFE0E\\uFE0F]?", "gu");
-const signed = new RegExp("^" + sign, "u"), afterLetter = new RegExp(letter + "$", "u"), dashes = new RegExp("[" + dash + "]", "gu");
-const plusSign = new RegExp("^[" + plus + "]", "u");
+const symbol = "(?!\\u2212)[\\p{Sc}\\p{Sm}%\\u2030\\u00B0\\u2103\\u2109\\uFF05\\uFE6A\\u066A]";
+// The expressions are built on first use, so an engine that cannot build one
+// fails inside the call that needs it, where the page can catch the error,
+// and not while the module loads.
+let built;
+const patterns = () => built ??= {
+  word:new RegExp("(?:" + sign + "(?=\\.?\\p{N}))?(?:\\.(?=\\p{N}))?" + letter + "+(?:['\\u2019\\u02BC\\u2018.,:]" + letter + "+)*" +
+    "|" + sign + "\\p{Sc}(?=\\.?\\p{N})" + "|" + symbol +
+    "|\\p{Regional_Indicator}{1,2}|\\p{Extended_Pictographic}[\\uFE0E\\uFE0F]?", "gu"),
+  signed:new RegExp("^" + sign, "u"), afterLetter:new RegExp(letter + "$", "u"), dashes:new RegExp("[" + dash + "]", "gu"),
+  plusSign:new RegExp("^[" + plus + "]", "u"),
+  // A sign word as the word expression finds one, and a word that starts or ends with a figure.
+  symbolWord:new RegExp("^(?:" + sign + "\\p{Sc}|" + symbol + ")$", "u"),
+  figureStart:new RegExp("^" + sign + "?\\.?\\p{N}", "u"), figureEnd:new RegExp("\\p{N}$", "u"),
+};
+// A straight mark or a gershayim between two Hebrew letters abbreviates, as
+// in צה"ל, and belongs to the word. A straight mark after a lone first letter
+// and before a longer word opens a quotation instead, as in ש"הצבא, where the
+// first letter means "that".
+const hebrew = /[\u05D0-\u05EA]/u;
+function acronymMark(text, i) {
+  if (text[i] !== "\"" && text[i] !== "\u05F4" || !hebrew.test(text[i-1] ?? "") || !hebrew.test(text[i+1] ?? "")) return false;
+  return !(text[i] === "\"" && !hebrew.test(text[i-2] ?? "") && hebrew.test(text[i+2] ?? ""));
+}
 // Raised and lowered figures keep their meaning: 10² is not 102.
 const raised = /[\u00B2\u00B3\u00B9\u2070-\u209F]/u, unraised = /[^\u00B2\u00B3\u00B9\u2070-\u209F]+/gu;
 // Below this share of lined-up words the nearest passage counts as no match.
@@ -40,19 +59,19 @@ export const quotationLimit = 500;
 const placeLimit = 50, shownLimit = 3;
 
 // Case, compatibility forms other than raised and lowered figures, apostrophe,
-// dash, plus and percent styles, digit-group commas, points between letters,
+// Hebrew acronym mark, dash, plus and percent styles, digit-group commas, points between letters,
 // soft hyphens, zero-width spaces and variation selectors do not count as
 // wording. A figure written with a leading point reads as "0.5" does.
 function keyOf(text) {
   const folded = raised.test(text) ? text.replace(unraised, part => part.normalize("NFKC")) : text.normalize("NFKC");
-  return folded.toLowerCase().replace(/[\u00AD\u200B\uFE0E\uFE0F]/gu, "").replace(/[\u2019\u02BC\u2018']/gu, "'")
-    .replace(dashes, "-").replace(/[+\uFE62\uFF0B]/gu, "+").replace(/[\uFF05\uFE6A\u066A]/gu, "%")
+  return folded.toLowerCase().replace(/[\u00AD\u200B\uFE0E\uFE0F]/gu, "").replace(/[\u2019\u02BC\u2018']/gu, "'").replace(/\u05F4/gu, "\"")
+    .replace(patterns().dashes, "-").replace(/[+\uFE62\uFF0B]/gu, "+").replace(/[\uFF05\uFE6A\u066A]/gu, "%")
     .replace(/(\d),(?=\d{3}(?!\d))/gu, "$1").replace(/(\p{L})\.(?=\p{L})/gu, "$1")
     .replace(/^([-+]?)\./u, (_, figureSign) => figureSign + "0.");
 }
 
 function wordsIn(text, offset = 0) {
-  const found = [];
+  const {word, signed, afterLetter, plusSign} = patterns(), found = [];
   for (const match of text.matchAll(word)) {
     let at = match.index, item = match[0];
     // A sign right after a letter or figure only separates, as in "2010-2012".
@@ -61,6 +80,12 @@ function wordsIn(text, offset = 0) {
     if (item.length > 1 && signed.test(item) && afterLetter.test(text.slice(Math.max(0, at - 2), at))) {
       if (plusSign.test(item)) found.push({text:item[0], key:"+", start:offset + at, end:offset + at + 1});
       at++, item = item.slice(1);
+    }
+    const joined = found.at(-1);
+    if (joined && joined.end === offset + at - 1 && acronymMark(text, at - 1)) {
+      joined.text = text.slice(joined.start - offset, at + item.length);
+      joined.key = keyOf(joined.text), joined.end = offset + at + item.length;
+      continue;
     }
     const key = keyOf(item);
     if (key) found.push({text:item, key, start:offset + at, end:offset + at + item.length});
@@ -75,7 +100,7 @@ const isDigit = mark => mark >= "0" && mark <= "9";
 // stops it, or at the draft's end, and is marked `open`. A straight mark
 // right after a figure is an inch mark and opens nothing.
 export function markedQuotations(draft) {
-  const at = Array.from(draft.matchAll(markOrBreak), match => match.index), count = at.length;
+  const at = Array.from(draft.matchAll(markOrBreak), match => match.index).filter(i => !acronymMark(draft, i)), count = at.length;
   // For each mark or line break: whether it ends a blank line, and the next
   // plain mark (one not right after a figure) and next plain straight mark
   // before the next blank line, or -1.
@@ -156,14 +181,15 @@ export function markedQuotations(draft) {
 // after the passage in the record are free, because a quotation may be part
 // of a longer remark. Every cell is written before it is read, so a table
 // left over from an earlier comparison gives the same answer.
+// `quote` and `record` hold each word's number.
 function nearest(quote, record, cost) {
   const rows = quote.length + 1, columns = record.length + 1;
   cost.fill(0, 0, columns);
   for (let i = 1; i < rows; i++) {
-    const key = quote[i-1].key;
+    const id = quote[i-1];
     cost[i * columns] = i;
     for (let j = 1, at = i * columns + 1; j < columns; j++, at++) {
-      cost[at] = key === record[j-1].key ? cost[at - columns - 1] : 1 + Math.min(cost[at - columns], cost[at - 1]);
+      cost[at] = id === record[j-1] ? cost[at - columns - 1] : 1 + Math.min(cost[at - columns], cost[at - 1]);
     }
   }
   const last = (rows - 1) * columns;
@@ -178,7 +204,7 @@ function nearest(quote, record, cost) {
 // Walks one fit back to its first word, in at most twice the quotation's
 // length in steps. Neighbouring words that differ on either side form one
 // change, so "two hours" against "hour" reads as one.
-function trace(quote, record, cost, columns, end) {
+function trace(quote, record, quoteIds, recordIds, cost, columns, end) {
   const changes = [];
   let i = quote.length, j = end, matched = 0, open = null, first = end;
   // `at` counts the quotation's words before the change.
@@ -189,7 +215,7 @@ function trace(quote, record, cost, columns, end) {
   };
   while (i > 0) {
     const at = i * columns + j;
-    if (j > 0 && quote[i-1].key === record[j-1].key && cost[at] === cost[at - columns - 1]) {
+    if (j > 0 && quoteIds[i-1] === recordIds[j-1] && cost[at] === cost[at - columns - 1]) {
       matched++; open = null; i--; j--; first = j;
     } else if (j > 0 && cost[at] === cost[at - 1] + 1) {
       differ("source", record[j-1], i); j--;
@@ -261,6 +287,21 @@ function readToEdge(place, quote, source) {
     opening.draft = unpaired(opening.draft, pairs, 0);
     first -= taken;
   }
+  // A sign touching a figure at the passage's edge, as in "$5" or "40%",
+  // belongs to the figure, so a quotation that leaves it out differs.
+  const {symbolWord, figureStart, figureEnd} = patterns();
+  if (first > 0 && words[first - 1].end === words[first].start && figureStart.test(words[first].text) && symbolWord.test(words[first - 1].text)) {
+    const edge = changes[0];
+    if (edge && edge.at === 0 && edge.source[0] === words[first]) edge.source.unshift(words[first - 1]);
+    else changes.unshift({at:0, source:[words[first - 1]], draft:[]});
+    first--;
+  }
+  if (last + 1 < words.length && words[last].end === words[last + 1].start && figureEnd.test(words[last].text) && symbolWord.test(words[last + 1].text)) {
+    const edge = changes.at(-1);
+    if (edge && edge.at + edge.draft.length === quote.length && edge.source.at(-1) === words[last]) edge.source.push(words[last + 1]);
+    else changes.push({at:quote.length, source:[words[last + 1]], draft:[]});
+    last++;
+  }
   return {...place, first, last, changes:changes.filter(change => change.source.length || change.draft.length),
     span:{start:words[first].start, end:words[last].end}};
 }
@@ -298,13 +339,24 @@ export function quotationWording(draft, records = []) {
     const text = typeof record?.text === "string" ? record.text : "";
     return {at, name:typeof record?.name === "string" ? record.name : "", text, words:wordsIn(text)};
   });
+  // Each distinct word gets a number once, so a table cell compares numbers,
+  // however long the words are.
+  const numbers = new Map();
+  const numbered = list => Int32Array.from(list, ({key}) => {
+    let id = numbers.get(key);
+    if (id === undefined) numbers.set(key, id = numbers.size);
+    return id;
+  });
   const quoted = markedQuotations(draft);
   // Settle which quotations fit the limits first, so one table can serve all.
   let cells = 0, size = 0, wide = false;
   const skipped = quoted.map(({words}, order) => {
     if (!sources.length) return "no comparison";
-    const pairs = sources.map(source => (words.length + 1) * (source.words.length + 1));
-    const needed = pairs.reduce((sum, pair) => sum + pair, 0), largest = Math.max(...pairs);
+    let needed = 0, largest = 0;
+    for (const source of sources) {
+      const pair = (words.length + 1) * (source.words.length + 1);
+      needed += pair, largest = Math.max(largest, pair);
+    }
     if (order >= quotationLimit || largest > pairLimit || cells + needed > cellLimit) return "not compared";
     cells += needed, size = Math.max(size, largest), wide ||= words.length + 1 >= 65536;
     return "";
@@ -314,14 +366,16 @@ export function quotationWording(draft, records = []) {
     const finding = {quote, start, end, draftContext:surrounding(draft, {start,end}, 12), ...(open ? {open} : {})};
     if (skipped[order]) return {...finding, result:skipped[order]};
     let traced = [], lowest = words.length, tied = 0;
+    const quoteIds = numbered(words);
     for (const source of sources) {
       if (!source.words.length) continue;
-      const fit = nearest(words, source.words, table);
+      source.ids ??= numbered(source.words);
+      const fit = nearest(quoteIds, source.ids, table);
       if (fit.cost === words.length || fit.cost > lowest) continue;
       if (fit.cost < lowest) traced = [], tied = 0, lowest = fit.cost;
       tied += fit.tied;
       for (const end of fit.ends.slice(0, placeLimit - traced.length)) {
-        traced.push({source, ...trace(words, source.words, table, source.words.length + 1, end)});
+        traced.push({source, ...trace(words, source.words, quoteIds, source.ids, table, source.words.length + 1, end)});
       }
     }
     // Of equally costly places, those that line up more of the quoted words win.
@@ -343,7 +397,7 @@ export function quotationWording(draft, records = []) {
     if (distinct.length > 1) {
       return {...finding, result:"ambiguous", candidates:distinct.slice(0, shownLimit).map(described), ...places};
     }
-    return {...finding, result:lowest ? "compare wording" : "same words", ...described(read[0]), ...beyond(read[0]), ...places};
+    return {...finding, result:lowest || read[0].changes.length ? "compare wording" : "same words", ...described(read[0]), ...beyond(read[0]), ...places};
   });
 }
 

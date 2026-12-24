@@ -542,3 +542,65 @@ test("a « that only ends a word opens no quotation", () => {
   assert.deepEqual(marks("»Wir bleiben offen«, sagte sie. »Gut so.«"), []);
   assert.deepEqual(marks("Il a dit «nous restons» hier. « Oui », dit-elle."), [["nous restons", false], ["Oui", false]]);
 });
+
+test("a sign touching a figure just outside the passage is compared", () => {
+  for (const [draft, record, sign, after] of [
+    ["“Sales rose 40,” Smith said.", "Sales rose 40% in the third quarter.", "%", "in the third quarter"],
+    ["She said “5 million was wasted.”", "$5 million was wasted on the bridge.", "$", "on the bridge"],
+    ["“It hit 5,” he said.", "It hit 5° overnight.", "°", "overnight"],
+  ]) {
+    const [found] = read(draft, record);
+    assert.equal(found.result, "compare wording", draft);
+    assert.deepEqual(wording(found).changes, [{source:[sign], draft:[]}], draft);
+    assert.deepEqual(found.beyond, {after:{text:after}}, draft);
+    // The sign is marked inside the passage shown beside the draft.
+    const [span] = found.changes[0].sourceSpans;
+    assert.equal(record.slice(span.start, span.end), sign, draft);
+    assert.ok(span.start >= found.passage.start && span.end <= found.passage.end, draft);
+  }
+  // With the sign in the draft, or a word rather than a sign beside the figure, the words are the same.
+  assert.equal(read("“Sales rose 40%,” Smith said.", "Sales rose 40% in the third quarter.")[0].result, "same words");
+  const [about] = read("She said “5 million was wasted.”", "about 5 million was wasted on the bridge.");
+  assert.equal(about.result, "same words");
+  assert.deepEqual(about.beyond, {before:{text:"about"}, after:{text:"on the bridge"}});
+});
+
+test("the record's words after a passage are read only to the end of their clause", () => {
+  const [found] = read("“we open every hour”", "We open every two hours, the manager said, and close at six.");
+  assert.deepEqual(wording(found).changes, [{source:["two","hours"], draft:["hour"]}]);
+});
+
+test("a straight mark inside a Hebrew acronym neither opens nor closes a quotation", () => {
+  const found = read("הוא אמר: \"צה\"ל לא יגיע מחר לעיר\"", "הוא אמר כי צה\"ל יגיע מחר לעיר");
+  assert.equal(found.length, 1);
+  assert.equal(found[0].quote, "צה\"ל לא יגיע מחר לעיר");
+  assert.equal(found[0].result, "compare wording");
+  assert.deepEqual(wording(found[0]).changes, [{source:[], draft:["לא"]}]);
+  // A gershayim joins the letters too, and either mark gives the same word.
+  assert.equal(read("הוא אמר: \"צה\u05F4ל יגיע מחר\"", "צה\"ל יגיע מחר")[0].result, "same words");
+  // Straight marks around Hebrew words, and one after a one-letter prefix, still mark a quotation.
+  assert.equal(read("הוא אמר: \"הצבא יגיע מחר\"", "הצבא יגיע מחר לעיר")[0].result, "same words");
+  assert.deepEqual(marks("הוא אמר ש\"הצבא יגיע מחר\""), [["הצבא יגיע מחר", false]]);
+});
+
+test("a review with a very large number of records is still compared", () => {
+  const many = Array.from({length:150_000}, (_, at) => ({name:"r" + at, text:"The pool is safe."}));
+  const [found] = quotationWording("“The pool is safe.”", many);
+  assert.equal(found.result, "same words");
+  assert.equal(found.recordAt, 0);
+});
+
+test("the module loads where an expression cannot be built, and the call reports the failure", async () => {
+  const original = RegExp;
+  globalThis.RegExp = new Proxy(original, {construct(target, args) {
+    if (String(args[0]).includes("\\p{")) throw new SyntaxError("Invalid property name");
+    return Reflect.construct(target, args);
+  }});
+  try {
+    const fresh = await import(new URL("../quotation-wording.mjs?without-property-escapes", import.meta.url));
+    assert.throws(() => fresh.quotationWording("“The pool is safe.”", log("The pool is safe.")), SyntaxError);
+  } finally {
+    globalThis.RegExp = original;
+  }
+  assert.equal(read("“The pool is safe.”", "The pool is safe.")[0].result, "same words");
+});
